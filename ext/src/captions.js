@@ -31,11 +31,28 @@
     return words;
   }
 
+  /** Keep "[sighs heavily]" as one token instead of splitting it on the space. */
+  function mergeTagParts(parts) {
+    const out = [];
+    let buffer = null;
+    for (const part of parts) {
+      if (buffer) {
+        buffer += ' ' + part;
+        if (/[\])]$/.test(part)) { out.push(buffer); buffer = null; }
+        continue;
+      }
+      if (/^[\[(]/.test(part) && !/[\])]$/.test(part)) { buffer = part; continue; }
+      out.push(part);
+    }
+    if (buffer) out.push(buffer);
+    return out;
+  }
+
   /** Split phrases that carry several words, spreading the span by character weight. */
   function expandPhrases(words) {
     const out = [];
     for (const w of words) {
-      const parts = w.text.split(' ').filter(Boolean);
+      const parts = mergeTagParts(w.text.split(' ').filter(Boolean));
       if (parts.length <= 1) {
         out.push({ text: w.text, start: w.start, end: Math.max(w.start + MIN_WORD_MS, w.end) });
         continue;
@@ -156,6 +173,103 @@
     return Math.round(ms * 1000);
   }
 
+  /** InnerTube transcript segments [[startMs, durMs, text], ...] -> cues. */
+  function buildFromSegments(segments) {
+    const words = [];
+    for (const seg of segments || []) {
+      const text = tidy(seg[2]);
+      if (!text) continue;
+      const start = Number(seg[0]) || 0;
+      const dur = Math.max(200, Number(seg[1]) || 0);
+      words.push({ text: text, start: start, end: start + dur });
+    }
+    return groupCues(expandPhrases(words));
+  }
+
+  /** 'exact' when the source already gave one cue per word, 'estimated' otherwise. */
+  function timingQuality(segments) {
+    if (!segments || !segments.length) return 'none';
+    let single = 0;
+    for (const seg of segments) {
+      const words = tidy(seg[2]).split(' ').filter(Boolean);
+      if (words.length <= 2) single++;
+    }
+    return single / segments.length >= 0.6 ? 'exact' : 'estimated';
+  }
+
+  /**
+   * Which cue lines are on screen for a given playhead position.
+   *
+   *  hideUpcoming ON  -> the active line sits at the BOTTOM and earlier lines hold above it until
+   *                      enough newer lines have printed to push them out. With 2 lines, line 1
+   *                      stays until line 2 has been spoken. Nothing upcoming is printed early.
+   *  hideUpcoming OFF -> the active line sits at the TOP with the next lines shown early, dimmed.
+   */
+  function windowRows(cues, index, lines, hideUpcoming) {
+    const rows = [];
+    const n = Math.max(1, Math.min(4, Number(lines) || 1));
+    if (!cues || index < 0 || index >= cues.length) return rows;
+    if (hideUpcoming) {
+      for (let k = n - 1; k >= 0; k--) {
+        const cue = cues[index - k];
+        if (cue) rows.push({ cue: cue, active: k === 0 });
+      }
+    } else {
+      for (let k = 0; k < n; k++) {
+        const cue = cues[index + k];
+        if (cue) rows.push({ cue: cue, active: k === 0 });
+      }
+    }
+    return rows;
+  }
+
+  /** YouTube marks a speaker change with ">>" — never show it. */
+  function cleanWord(text) {
+    return String(text == null ? '' : text)
+      .replace(/^>>+\s*/, '')
+      .replace(/\s*>>+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** "[laughter]" / "(applause)" -> the inner text, or null when the token is not a tag. */
+  function tagOf(text) {
+    const m = String(text || '').trim().match(/^[\[(]([^\])]{1,60})[\])]$/);
+    return m ? m[1].trim() : null;
+  }
+
+  /**
+   * Apply the accessibility-captions setting.
+   *  showTags false (default) -> sound tags are dropped and mid-line tags stripped out.
+   *  showTags true            -> tags survive as their own token, flagged so they can be styled.
+   * Speaker-change arrows are removed either way.
+   */
+  function applyTextOptions(cues, showTags) {
+    const out = [];
+    for (const cue of cues || []) {
+      const words = [];
+      for (const w of cue.words || []) {
+        let text = cleanWord(w.text);
+        if (!text || /^>>+$/.test(text)) continue;
+        const tag = tagOf(text);
+        if (!showTags) {
+          if (tag) continue;
+          text = text.replace(/[\[(][^\])]{1,60}[\])]/g, ' ').replace(/\s+/g, ' ').trim();
+          if (!text) continue;
+        }
+        words.push({ text: text, start: w.start, end: w.end, tag: !!tag });
+      }
+      if (!words.length) continue;
+      out.push({
+        start: cue.start,
+        end: cue.end,
+        words: words,
+        text: words.map(function (x) { return x.text; }).join(' ')
+      });
+    }
+    return out;
+  }
+
   class Timeline {
     constructor(cues) {
       this.cues = (cues || []).slice().sort(function (a, b) { return a.start - b.start; });
@@ -207,8 +321,15 @@
     tidy: tidy,
     wordsFromJson3: wordsFromJson3,
     expandPhrases: expandPhrases,
+    mergeTagParts: mergeTagParts,
     groupCues: groupCues,
     buildFromJson3: buildFromJson3,
+    buildFromSegments: buildFromSegments,
+    timingQuality: timingQuality,
+    windowRows: windowRows,
+    cleanWord: cleanWord,
+    tagOf: tagOf,
+    applyTextOptions: applyTextOptions,
     parseSrv3: parseSrv3,
     readPanelCues: readPanelCues,
     parseTimestamp: parseTimestamp,

@@ -22,8 +22,10 @@
     animMs: 180,
     accentColor: '#FFD400',
     uppercase: true,
-    linesShown: 2,
-    langPref: 'auto'
+    linesShown: 1,
+    langPref: 'auto',
+    hideUpcoming: true,
+    showSoundTags: false
   };
 
   const PRESETS = {
@@ -48,13 +50,13 @@
     minimal: {
       label: 'Minimal',
       fontFamily: 'Inter', fontWeight: 600, fontSize: 34, color: '#FFFFFF',
-      outlineWidth: 0, outlineColor: 'transparent', accentColor: '#FFFFFF', animation: 'fade',
+      outlineWidth: 0, outlineColor: 'transparent', accentColor: '#FFFFFF', animation: 'none',
       uppercase: false, shadowIntensity: 0.35, letterSpacing: 0, positionBottom: 8
     },
     cinematic: {
       label: 'Cinematic',
       fontFamily: 'Playfair Display', fontWeight: 700, fontSize: 44, color: '#F5EFE0',
-      outlineWidth: 1, outlineColor: '#000000', accentColor: '#D9B26A', animation: 'reveal',
+      outlineWidth: 1, outlineColor: '#000000', accentColor: '#D9B26A', animation: 'karaoke',
       uppercase: false, shadowIntensity: 0.7, letterSpacing: 0, positionBottom: 10
     },
     terminal: {
@@ -67,12 +69,10 @@
 
   const ANIMATIONS = [
     { id: 'karaoke', label: 'Karaoke (word highlight)' },
-    { id: 'reveal', label: 'Word by word reveal' },
-    { id: 'typewriter', label: 'Typewriter' },
-    { id: 'pop', label: 'Cue pop' },
-    { id: 'slide', label: 'Cue slide' },
-    { id: 'bounce', label: 'Cue bounce' },
-    { id: 'fade', label: 'Cue fade' },
+    { id: 'typewriter', label: 'Typewriter (letter by letter)' },
+    { id: 'pop', label: 'Word pop' },
+    { id: 'slide', label: 'Word slide' },
+    { id: 'bounce', label: 'Word bounce' },
     { id: 'none', label: 'None' }
   ];
 

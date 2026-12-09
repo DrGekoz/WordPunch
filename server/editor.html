@@ -12,8 +12,9 @@
   body{margin:0;background:radial-gradient(1200px 700px at 15% -10%,#1a2233,#0b0d12 60%);
        color:var(--text);font:14px/1.4 "Segoe UI",system-ui,sans-serif;min-height:100vh}
   header{display:flex;align-items:center;gap:12px;padding:18px 24px;border-bottom:1px solid var(--line)}
-  .mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-weight:900;font-size:21px;
-        color:#1a1206;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 20px rgba(255,140,40,.35)}
+  .mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+        background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 20px rgba(255,140,40,.35)}
+  .mark img{width:100%;height:100%;object-fit:contain;border-radius:11px}
   h1{margin:0;font-size:17px;letter-spacing:.4px}
   .sub{color:var(--muted);font-size:11px;letter-spacing:.6px;text-transform:uppercase}
   .spacer{flex:1}
@@ -35,6 +36,8 @@
   .wp-w{display:inline-block;transition:color var(--anim,180ms) ease,transform var(--anim,180ms) cubic-bezier(.2,.8,.2,1),opacity var(--anim,180ms) linear;transform-origin:50% 80%}
   .wp-w.cur{color:var(--accentc,#ffd400);transform:scale(1.09) translateY(-2px)}
   .wp-w.hid{opacity:0}
+  .wp-w.caret::after{content:"▏";color:var(--accentc,#ffd400);animation:kblink 900ms steps(2,start) infinite}
+  @keyframes kblink{50%{opacity:0}}
   @keyframes kpop{0%{transform:scale(.8);opacity:0}60%{transform:scale(1.07);opacity:1}100%{transform:none;opacity:1}}
   @keyframes kslide{0%{transform:translateY(26px);opacity:0}100%{transform:none;opacity:1}}
   @keyframes kbounce{0%{transform:translateY(30px) scale(.92);opacity:0}55%{transform:translateY(-7px) scale(1.04);opacity:1}100%{transform:none;opacity:1}}
@@ -70,13 +73,33 @@
   .fonts span{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
   .chk{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:6px}
   .chk input{accent-color:var(--accent)}
+  .chip{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;margin-top:8px;
+        background:linear-gradient(180deg,#1b2130,#151a24);border:1px solid var(--line);border-radius:10px;
+        padding:9px 10px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none;
+        transition:border-color .15s,background .15s,box-shadow .15s,color .15s}
+  .chip:hover{border-color:#3b4457;color:var(--text)}
+  .chip input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+  .chip .box{width:15px;height:15px;flex:0 0 auto;border-radius:5px;border:1px solid #3a4356;background:#0f1219;
+             display:grid;place-items:center;transition:background .15s,border-color .15s,box-shadow .15s}
+  .chip .box::after{content:"";width:8px;height:4px;border-left:2px solid #1a1408;border-bottom:2px solid #1a1408;
+             transform:rotate(-45deg) translateY(-1px) scale(0);opacity:0;
+             transition:transform .15s cubic-bezier(.2,1.4,.4,1),opacity .12s}
+  .chip .glyph{font-size:10px;line-height:1;opacity:.55;transition:opacity .15s,color .15s}
+  .chip input:checked ~ .box{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:transparent;
+             box-shadow:0 0 10px rgba(255,170,50,.45)}
+  .chip input:checked ~ .box::after{transform:rotate(-45deg) translateY(-1px) scale(1);opacity:1}
+  .chip input:checked ~ .glyph{opacity:1;color:var(--accent)}
+  .chip input:checked ~ span:last-child{color:#fff}
+  .chip:has(input:checked){border-color:rgba(255,212,0,.55);
+             background:linear-gradient(180deg,rgba(255,212,0,.13),rgba(255,122,69,.06));
+             box-shadow:inset 0 0 0 1px rgba(255,212,0,.10),0 4px 14px rgba(255,150,40,.12)}
   .save{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--muted);margin-top:12px}
   .save a{color:var(--accent);text-decoration:none}
 </style>
 </head>
 <body>
 <header>
-  <div class="mark">W</div>
+  <div class="mark"><img src="/logo" alt="WordPunch" /></div>
   <div>
     <h1>WordPunch style editor</h1>
     <div class="sub">saved to wordpunch-style.json · applies to open videos</div>
@@ -123,7 +146,9 @@
         <label>Outline<input type="color" id="outlineColor"></label>
         <label>Accent<input type="color" id="accentColor"></label>
       </div>
-      <label class="chk"><input type="checkbox" id="uppercase"> UPPERCASE</label>
+      <label class="chip"><input type="checkbox" id="uppercase"><span class="box"></span><span class="glyph">Aa</span><span>Uppercase</span></label>
+      <label class="chip"><input type="checkbox" id="hideUpcoming"><span class="box"></span><span class="glyph">▤</span><span>Hide upcoming words</span></label>
+      <label class="chip"><input type="checkbox" id="showSoundTags"><span class="box"></span><span class="glyph">♪</span><span>Accessibility captions</span></label>
     </div>
 
     <div class="save">
@@ -139,7 +164,7 @@ const DEFAULTS = {
   fontSize:52, color:'#FFFFFF', outlineWidth:3, outlineColor:'#000000', shadowIntensity:.55,
   backgroundColor:'transparent', padding:0, borderRadius:0, letterSpacing:0, lineHeight:1.15,
   positionBottom:12, animation:'karaoke', animMs:180, accentColor:'#FFD400', uppercase:true,
-  linesShown:2, langPref:'auto'
+  linesShown:1, langPref:'auto', hideUpcoming:true, showSoundTags:false
 };
 const PRESETS = {
   action:{label:'Action',fontFamily:'Montserrat',fontWeight:900,fontSize:54,color:'#FFFFFF',outlineWidth:4,outlineColor:'#000000',accentColor:'#FFD400',animation:'karaoke',uppercase:true,shadowIntensity:.6,letterSpacing:0,positionBottom:12},
@@ -149,17 +174,17 @@ const PRESETS = {
   cinematic:{label:'Cinematic',fontFamily:'Playfair Display',fontWeight:700,fontSize:44,color:'#F5EFE0',outlineWidth:1,outlineColor:'#000000',accentColor:'#D9B26A',animation:'reveal',uppercase:false,shadowIntensity:.7,letterSpacing:0,positionBottom:10},
   terminal:{label:'Terminal',fontFamily:'Roboto Mono',fontWeight:700,fontSize:36,color:'#B6FFB6',outlineWidth:0,outlineColor:'transparent',accentColor:'#00FF41',animation:'typewriter',uppercase:false,shadowIntensity:.8,letterSpacing:0,positionBottom:10}
 };
-const ANIMS = ['karaoke','reveal','typewriter','pop','slide','bounce','fade','none'];
+const ANIMS = ['karaoke','typewriter','pop','slide','bounce','none'];
 const SAMPLE = [
   ['THIS','IS','WHAT','YOUR','SUBTITLES','LOOK','LIKE'],
   ['THE','WORDS','PUNCH','IN','ON','THE','BEAT'],
   ['EVERY','CUE','LANDS','ON','TIME'],
   ['STYLE','SAVED','TO','LOCALHOST']
 ];
-
+const WORDWISE = { karaoke:1 };
 let style = {...DEFAULTS};
 let fonts = [];
-let saveTimer = 0, cycle = null, wordIdx = 0, lineIdx = 0;
+let saveTimer = 0, cycle = null, step = 0, lineIdx = 0;
 const $ = id => document.getElementById(id);
 
 function cssFor(s){
@@ -196,56 +221,87 @@ function loadFont(family, weight){
   document.head.appendChild(link);
 }
 
-function renderPreview(){
+const SAMPLE_CUES = SAMPLE.map(ws => ({ text: ws.join(' '), words: ws.map(t => ({ text: t, start: 0, end: 0 })) }));
+
+function windowRows(cues, index, lines, hideUpcoming){
+  const rows = [];
+  const n = Math.max(1, Math.min(4, Number(lines)||1));
+  if (index < 0 || index >= cues.length) return rows;
+  if (hideUpcoming) {
+    for (let k = n - 1; k >= 0; k--) {
+      const cue = cues[index - k];
+      if (cue) rows.push({ cue: cue, active: k === 0 });
+    }
+  } else {
+    for (let k = 0; k < n; k++) {
+      const cue = cues[index + k];
+      if (cue) rows.push({ cue: cue, active: k === 0 });
+    }
+  }
+  return rows;
+}
+
+function animClassFor(anim){
+  if(anim==='pop') return 'in-pop';
+  if(anim==='slide') return 'in-slide';
+  if(anim==='bounce') return 'in-bounce';
+  if(anim==='none') return '';
+  return 'in-fade';
+}
+
+function drawPreview(at){
   const block = $('stageBlock');
   block.innerHTML='';
   const lines = Math.max(1, Math.min(4, style.linesShown||1));
   const anim = style.animation;
-  const cls = anim==='pop'?'in-pop':anim==='slide'?'in-slide':anim==='bounce'?'in-bounce':'in-fade';
-  for(let k=0;k<lines;k++){
-    const words = SAMPLE[(lineIdx+k)%SAMPLE.length];
+  const reveal = !!style.hideUpcoming || anim === 'typewriter';
+  const hide = !!style.hideUpcoming;
+  const rows = windowRows(SAMPLE_CUES, lineIdx % SAMPLE_CUES.length, lines, hide);
+  const activeRow = rows.filter(r => r.active)[0];
+  const activeLen = activeRow ? activeRow.cue.words.length : 1;
+  const idx = reveal ? Math.min(at, activeLen-1) : activeLen-1;
+  rows.forEach(row => {
+    const cls = animClassFor(anim);
     const line = document.createElement('div');
-    line.className = 'wp-line'+(k===0?' '+cls:' idle');
+    line.className = 'wp-line'+(row.active&&cls?' '+cls:'')+(row.active?'':' idle');
     line.style.cssText = cssFor(style);
     line.style.setProperty('--anim',(style.animMs||180)+'ms');
     line.style.setProperty('--accentc',style.accentColor);
-    words.forEach((w,i)=>{
+    row.cue.words.forEach((w,i)=>{
       const sp=document.createElement('span');
-      sp.className='wp-w'+(k===0&&i===0?' cur':'');
-      sp.textContent=w;
+      let name='wp-w';
+      if(row.active){
+        if(reveal && i>idx) name+=' hid';
+        if(i===idx && anim==='karaoke') name+=' cur';
+        if(anim==='typewriter' && i===idx) name+=' caret';
+        if(i===idx && anim==='pop') name+=' a-pop';
+        if(i===idx && anim==='slide') name+=' a-slide';
+        if(i===idx && anim==='bounce') name+=' a-bounce';
+      }
+      sp.className=name;
+      sp.textContent=w.text;
       line.appendChild(sp);
-      if(i<words.length-1) line.appendChild(document.createTextNode(' '));
+      if(i<row.cue.words.length-1) line.appendChild(document.createTextNode(' '));
     });
     block.appendChild(line);
-  }
-  const stage = $('stage');
-  stage.style.setProperty('--anim',(style.animMs||180)+'ms');
+  });
   $('stageBottom').style.bottom = (style.positionBottom||0)+'%';
-  startCycle();
 }
 
-function startCycle(){
+function renderPreview(){
   clearInterval(cycle);
-  wordIdx = 0;
+  step = 0;
+  drawPreview(0);
+  const anim = style.animation;
+  const wordwise = anim !== 'none' || !!style.hideUpcoming;
+  const len = SAMPLE_CUES[lineIdx % SAMPLE_CUES.length].words.length;
+  if(anim==='none' && !style.hideUpcoming) return;
   cycle = setInterval(()=>{
-    const line = $('stageBlock').querySelector('.wp-line');
-    if(!line) return;
-    const words = line.querySelectorAll('.wp-w');
-    if(!words.length) return;
-    words.forEach(w=>w.classList.remove('cur'));
-    wordIdx++;
-    if(wordIdx >= words.length){
-      wordIdx = 0;
-      lineIdx++;
-      renderPreview();
-      return;
-    }
-    const anim = style.animation;
-    if(anim==='reveal'||anim==='typewriter'){
-      words.forEach((w,i)=>w.classList.toggle('hid', i>wordIdx));
-    }
-    words[wordIdx].classList.add('cur');
-  }, Math.max(170,(style.animMs||180)*2.2));
+    step++;
+    if(wordwise && step>=len){ step=0; lineIdx++; drawPreview(0); return; }
+    if(!wordwise){ lineIdx++; drawPreview(0); return; }
+    drawPreview(step);
+  }, Math.max(140,(style.animMs||180)*2.2));
 }
 
 function syncControls(){
@@ -267,6 +323,8 @@ function syncControls(){
   $('outlineColor').value = (style.outlineColor||'#000000').length===7?style.outlineColor:'#000000';
   $('accentColor').value = (style.accentColor||'#ffd400').length===7?style.accentColor:'#ffd400';
   $('uppercase').checked = !!style.uppercase;
+  $('hideUpcoming').checked = !!style.hideUpcoming;
+  $('showSoundTags').checked = !!style.showSoundTags;
   document.querySelectorAll('#presets button').forEach(b=>b.classList.toggle('on', b.dataset.p===style.preset));
 }
 
@@ -312,7 +370,7 @@ async function boot(){
   Object.entries(PRESETS).forEach(([k,p])=>{
     const b=document.createElement('button');
     b.textContent=p.label; b.dataset.p=k;
-    b.onclick=()=>{ const {label,...rest}=p; style={...style,...rest,preset:k}; loadFont(style.fontFamily,style.fontWeight); syncControls(); renderPreview(); save(true); };
+    b.onclick=()=>{ const {label,animation,...rest}=p; style={...style,...rest,preset:k}; loadFont(style.fontFamily,style.fontWeight); syncControls(); renderPreview(); save(true); };
     $('presets').appendChild(b);
   });
   ANIMS.forEach(a=>{ const o=document.createElement('option'); o.value=a; o.textContent=a; $('animation').appendChild(o); });
@@ -327,6 +385,8 @@ async function boot(){
     $(id).oninput = e=>{ style[id]=e.target.value; renderPreview(); save(); };
   });
   $('uppercase').onchange = e=>{ style.uppercase=e.target.checked; renderPreview(); save(); };
+  $('hideUpcoming').onchange = e=>{ style.hideUpcoming=e.target.checked; renderPreview(); save(); };
+  $('showSoundTags').onchange = e=>{ style.showSoundTags=e.target.checked; renderPreview(); save(); };
 
   loadFont(style.fontFamily, style.fontWeight);
   syncControls(); renderFonts(); renderPreview();

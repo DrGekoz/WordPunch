@@ -14,7 +14,7 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
 - **1,839 Google Fonts**, searchable, with favourites. The chosen face is downloaded once and
   registered in memory, so it is ready before the first cue paints.
 - **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none.
-- **Lines shown: 1–4.** The active line is live; the next lines sit under it, dimmed.
+- **Lines shown: 1–4** (default 1). With *Hide upcoming words* on, extra lines are a hold window — the active line sits at the bottom and earlier lines stay above it; nothing is printed before it is spoken.
 - **Separate switches** for videos and Shorts, plus `Alt+S` and a master switch.
 - **Auto-saved style** to `chrome.storage.local` and mirrored to `wordpunch-style.json` through a
   local server on `127.0.0.1:8799`, which also serves a live editor page.

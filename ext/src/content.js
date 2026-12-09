@@ -8,7 +8,7 @@
   const F = globalThis.WordPunchFonts;
   const LOG = '[WordPunch]';
   const STYLE_KEY = 'wpStyle';
-  const LOAD_DEADLINE_MS = 25000;
+  const LOAD_DEADLINE_MS = 45000;
 
   const state = {
     style: D.withDefaults(null),
@@ -24,12 +24,15 @@
     block: null,
     line: null,
     wordEls: [],
+    charSets: [],
     cueIndex: -1,
     wordIndex: -2,
     raf: 0,
     loadToken: 0,
     fontReady: false,
     trackLabel: '',
+    quality: '',
+    rawCues: [],
     availableTracks: [],
     cuesLoadedAt: 0
   };
@@ -104,6 +107,13 @@
       '#wordpunch-root .wp-line{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:break-word;margin:0.08em 0}',
       '#wordpunch-root .wp-line.wp-idle{opacity:calc(0.55 * var(--wp-idle, 1));filter:saturate(.75)}',
       '#wordpunch-root .wp-w{display:inline-block;transition:color var(--wp-anim) ease,transform var(--wp-anim) cubic-bezier(.2,.8,.2,1),opacity var(--wp-anim) linear,text-shadow var(--wp-anim) ease;transform-origin:50% 80%}',
+      '#wordpunch-root .wp-tag{font-style:italic;opacity:.82;letter-spacing:.2px}',
+      '#wordpunch-root .wp-c{display:inline-block;opacity:0}',
+      '#wordpunch-root .wp-c.wp-on{opacity:1}',
+      '#wordpunch-root .wp-typing::after{content:"\\258F";color:var(--wp-accent);opacity:.9;animation:wp-blink 900ms steps(2,start) infinite}',
+      '#wordpunch-root .wp-a-pop{animation:wp-pop var(--wp-anim) cubic-bezier(.175,.885,.32,1.275) both}',
+      '#wordpunch-root .wp-a-slide{animation:wp-slide var(--wp-anim) ease-out both}',
+      '#wordpunch-root .wp-a-bounce{animation:wp-bounce var(--wp-anim) cubic-bezier(.2,1.4,.4,1) both}',
       '#wordpunch-root .wp-cur{color:var(--wp-accent);transform:scale(1.09) translateY(-2px)}',
       '#wordpunch-root .wp-hid{opacity:0}',
       '#wordpunch-root .wp-caret::after{content:"\\258F";color:var(--wp-accent);opacity:.9;animation:wp-blink 900ms steps(2,start) infinite}',
@@ -175,48 +185,56 @@
     const line = document.createElement('div');
     line.className = 'wp-line' + (isActive ? '' : ' wp-idle');
     line.style.cssText = cssFor(state.style);
-    if (isActive) {
-      if (anim === 'pop') line.classList.add('wp-in-pop');
-      else if (anim === 'slide') line.classList.add('wp-in-slide');
-      else if (anim === 'bounce') line.classList.add('wp-in-bounce');
-      else line.classList.add('wp-in-fade');
-    } else {
-      line.classList.add('wp-in-fade');
-      line.style.setProperty('--wp-anim', '220ms');
-    }
+
+    const hide = isActive && !!state.style.hideUpcoming;
     const els = [];
+    const charSets = [];
     cue.words.forEach(function (w, i) {
       const span = document.createElement('span');
-      span.className = 'wp-w';
-      span.textContent = w.text;
-      if (isActive && (anim === 'reveal' || anim === 'typewriter') && i > 0) span.classList.add('wp-hid');
+      span.className = 'wp-w' + (w.tag ? ' wp-tag' : '');
+      const chars = [];
+      if (isActive && anim === 'typewriter') {
+        // one span per letter so the word can be typed out at its own pace
+        for (const ch of Array.from(w.text)) {
+          const c = document.createElement('span');
+          c.className = 'wp-c';
+          c.textContent = ch;
+          span.appendChild(c);
+          chars.push(c);
+        }
+      } else {
+        span.textContent = w.text;
+      }
+      if (hide && i > 0) span.classList.add('wp-hid');
+      if (isActive && anim === 'typewriter' && i === 0) span.classList.add('wp-typing');
       els.push(span);
+      charSets.push(chars);
       line.appendChild(span);
       if (i < cue.words.length - 1) line.appendChild(document.createTextNode(' '));
     });
-    if (isActive && anim === 'typewriter' && els.length) els[els.length - 1].classList.add('wp-caret');
-    return { line: line, els: els };
+
+    return { line: line, els: els, chars: charSets };
   }
 
-  /** Paint the active cue plus the next (linesShown - 1) cues, dimmed below it. */
+  /** Paint the active cue plus, depending on the mode, earlier held lines or dimmed upcoming ones. */
   function renderCue(index) {
     const root = ensureOverlay();
     if (!root || !state.timeline) return;
     applyRootStyle();
     if (state.block && state.block.parentElement) state.block.parentElement.removeChild(state.block);
 
-    const anim = state.style.animation || 'karaoke';
+    const anim = state.style.animation;
     const lines = Math.max(1, Math.min(4, Number(state.style.linesShown) || 1));
+    const rows = C.windowRows(state.timeline.cues, index, lines, !!state.style.hideUpcoming);
     const block = document.createElement('div');
     block.className = 'wp-block';
 
     let activeEls = null;
     let activeLine = null;
-    for (let k = 0; k < lines; k++) {
-      const cue = state.timeline.cues[index + k];
-      if (!cue) break;
-      const built = buildLine(cue, k === 0, anim);
-      if (k === 0) { activeEls = built.els; activeLine = built.line; }
+    let activeChars = [];
+    for (const row of rows) {
+      const built = buildLine(row.cue, row.active, anim);
+      if (row.active) { activeEls = built.els; activeLine = built.line; activeChars = built.chars; }
       block.appendChild(built.line);
     }
 
@@ -225,22 +243,62 @@
     state.block = block;
     state.line = activeLine;
     state.wordEls = activeEls || [];
+    state.charSets = activeChars;
     state.wordIndex = -2;
   }
 
+  const WORD_ANIM = { pop: 'wp-a-pop', slide: 'wp-a-slide', bounce: 'wp-a-bounce' };
+
   function paintWords(cue, t) {
     const anim = state.style.animation || 'karaoke';
+    const hide = !!state.style.hideUpcoming;
     const idx = C.Timeline.wordIndexAt(cue, t);
-    if (idx === state.wordIndex) return;
-    state.wordIndex = idx;
+    const wordChanged = idx !== state.wordIndex;
+    if (wordChanged) state.wordIndex = idx;
+
     for (let i = 0; i < state.wordEls.length; i++) {
       const el = state.wordEls[i];
-      if (anim === 'reveal' || anim === 'typewriter') {
-        el.classList.toggle('wp-hid', i > idx);
-        el.classList.toggle('wp-cur', i === idx && anim === 'reveal');
-      } else if (anim === 'karaoke') {
-        el.classList.toggle('wp-cur', i === idx);
+      if (i <= idx) el.classList.remove('wp-hid');
+      else if (hide) el.classList.add('wp-hid');
+    }
+
+    if (anim === 'typewriter' && idx >= 0) {
+      const w = cue.words[idx];
+      const chars = state.charSets[idx] || [];
+      const span = Math.max(1, (w.end - w.start) || 1);
+      const frac = Math.min(1, Math.max(0, (t - w.start) / span));
+      const shown = chars.length ? Math.max(1, Math.ceil(frac * chars.length)) : 0;
+      for (let c = 0; c < chars.length; c++) chars[c].classList.toggle('wp-on', c < shown);
+      for (let i = 0; i < idx; i++) {
+        const prev = state.charSets[i] || [];
+        for (const c of prev) c.classList.add('wp-on');
       }
+      for (let i = idx + 1; i < state.wordEls.length; i++) {
+        const nxt = state.charSets[i] || [];
+        for (const c of nxt) c.classList.remove('wp-on');
+      }
+      state.wordEls.forEach(function (el, i) { el.classList.toggle('wp-typing', i === idx); });
+      return;
+    }
+
+    if (anim === 'karaoke') {
+      if (wordChanged) {
+        for (let i = 0; i < state.wordEls.length; i++) {
+          state.wordEls[i].classList.toggle('wp-cur', i === idx);
+        }
+      }
+      return;
+    }
+
+    const cls = WORD_ANIM[anim];
+    if (cls && wordChanged && idx >= 0 && state.wordEls[idx]) {
+      for (let i = 0; i < state.wordEls.length; i++) {
+        if (i !== idx) state.wordEls[i].classList.remove('wp-a-pop', 'wp-a-slide', 'wp-a-bounce');
+      }
+      const el = state.wordEls[idx];
+      el.classList.remove('wp-a-pop', 'wp-a-slide', 'wp-a-bounce');
+      void el.offsetWidth;
+      el.classList.add(cls);
     }
   }
 
@@ -258,7 +316,11 @@
       renderCue(idx);
     }
     const cue = state.timeline.cues[idx];
-    if (cue) paintWords(cue, t);
+    if (cue) {
+      const before = state.wordIndex;
+      if (C.Timeline.wordIndexAt(cue, t) < before) renderCue(idx);
+      paintWords(cue, t);
+    }
   }
 
   /* ------------------------------------------------------------ native captions */
@@ -368,14 +430,105 @@
     throw new Error('track fetch failed');
   }
 
+  function requestTranscript() {
+    return new Promise(function (resolve) {
+      let settled = false;
+      const onMsg = function (e) {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('wordpunch:transcript', onMsg);
+        try { resolve(JSON.parse(e.detail)); } catch (err) { resolve(null); }
+      };
+      document.addEventListener('wordpunch:transcript', onMsg);
+      document.dispatchEvent(new Event('wordpunch:request-transcript'));
+      setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('wordpunch:transcript', onMsg);
+        resolve(null);
+      }, 14000);
+    });
+  }
+
+  function requestTimedTextCapture() {
+    return new Promise(function (resolve) {
+      let settled = false;
+      const onMsg = function (e) {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('wordpunch:timedtext', onMsg);
+        try { resolve(JSON.parse(e.detail)); } catch (err) { resolve(null); }
+      };
+      document.addEventListener('wordpunch:timedtext', onMsg);
+      document.dispatchEvent(new Event('wordpunch:request-timedtext'));
+      setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('wordpunch:timedtext', onMsg);
+        resolve(null);
+      }, 900);
+    });
+  }
+
+  function parseCapturedTrack(text) {
+    const body = String(text || '').trim();
+    if (!body) return [];
+    if (body[0] === '{') {
+      try { return C.buildFromJson3(JSON.parse(body)); } catch (e) { return []; }
+    }
+    try { return C.parseSrv3(body); } catch (e) { return []; }
+  }
+
+  /**
+   * The player's own caption track carries millisecond offsets. Switching captions on makes
+   * YouTube request it with its own token, our page-bridge captures that response, and we parse
+   * it. Captions are switched back off if we were the ones to switch them on.
+   */
+  async function cuesFromCaptions(token) {
+    const btn = document.querySelector('.ytp-subtitles-button');
+    const wasOn = btn ? btn.getAttribute('aria-pressed') === 'true' : false;
+    let turnedOn = false;
+    if (btn && !wasOn) {
+      try { btn.click(); turnedOn = true; } catch (e) { /* ignore */ }
+    }
+    let cues = [];
+    for (let i = 0; i < 18; i++) {
+      if (token !== state.loadToken) break;
+      const cap = await requestTimedTextCapture();
+      if (cap && cap.text) {
+        cues = parseCapturedTrack(cap.text);
+        if (cues.length) break;
+      }
+      await sleep(380);
+    }
+    if (turnedOn && btn) {
+      try { btn.click(); } catch (e) { /* ignore */ }
+    }
+    return cues;
+  }
+
   async function loadCues(token) {
     const deadline = Date.now() + LOAD_DEADLINE_MS;
     let attempt = 0;
     let stage = 'starting';
     let trackLabel = '';
+    const langPref = state.style.langPref;
+    const wantsSpecific = !!langPref && langPref !== 'auto' && langPref !== 'first';
+
     while (Date.now() < deadline) {
       if (token !== state.loadToken) return { cues: [], stage: 'cancelled' };
       attempt++;
+
+      /* 1. Player captions: exact millisecond timings, word-level on auto-generated tracks. */
+      if (!wantsSpecific || attempt >= 2) {
+        const capCues = await cuesFromCaptions(token);
+        if (capCues.length) {
+          return { cues: capCues, stage: 'captions', track: 'player captions', quality: 'exact' };
+        }
+        stage = 'captions-empty';
+      }
+
+      /* 2. Caption tracks fetched directly (blocked on most videos now, kept as a fallback). */
       let tracks = [];
       const info = await requestTracks();
       if (info && info.tracks && info.tracks.length) tracks = info.tracks;
@@ -386,11 +539,13 @@
           const nm = (t.name && (t.name.simpleText || (t.name.runs || []).map(function (r) { return r.text; }).join(''))) || '';
           return { code: t.languageCode || '', name: nm, kind: t.kind || '' };
         });
-        const track = pickTrack(tracks, state.style.langPref);
+        const track = pickTrack(tracks, langPref);
         trackLabel = (track.languageCode || '?') + ((track.kind || '') === 'asr' ? ' (auto)' : '');
         try {
           const cues = await fetchTrackCues(track);
-          if (cues.length) return { cues: cues, stage: 'timedtext', track: trackLabel };
+          if (cues.length) {
+            return { cues: cues, stage: 'timedtext', track: trackLabel, quality: 'exact' };
+          }
         } catch (e) {
           stage = 'track-fetch-failed';
         }
@@ -398,10 +553,20 @@
         stage = info ? 'no-caption-tracks' : 'bridge-silent';
       }
 
+      /* 3. The transcript panel YouTube has already rendered into the page (second resolution). */
       const panel = C.readPanelCues();
-      if (panel.length) return { cues: panel, stage: 'panel', track: 'panel' };
+      if (panel.length) return { cues: panel, stage: 'panel', track: 'panel', quality: 'estimated' };
 
-      await sleep(Math.min(3500, 400 * attempt));
+      /* 4. Ask the bridge to open the transcript panel and hand back its response. */
+      const tr = await requestTranscript();
+      if (tr && tr.cues && tr.cues.length) {
+        const cues = C.buildFromSegments(tr.cues);
+        if (cues.length) {
+          return { cues: cues, stage: 'transcript', track: 'transcript', quality: C.timingQuality(tr.cues) };
+        }
+      }
+
+      await sleep(Math.min(2500, 400 * attempt));
     }
     return { cues: [], stage: stage, track: trackLabel };
   }
@@ -414,6 +579,24 @@
       document.querySelector('#shorts-player video') ||
       document.querySelector('video');
     return v || null;
+  }
+
+  /** Rebuild the drawn cues from the raw ones using the current text settings. */
+  function applyTextOptions() {
+    const cues = C.applyTextOptions(state.rawCues || [], !!state.style.showSoundTags);
+    state.cues = cues;
+    state.timeline = cues.length ? new C.Timeline(cues) : null;
+    state.wordLevel = C.Timeline.wordLevel(cues);
+    state.cueIndex = -1;
+    state.wordIndex = -2;
+    clearCue();
+    if (state.timeline && state.video) {
+      const idx = state.timeline.indexAt(state.video.currentTime * 1000);
+      if (idx !== -1) {
+        state.cueIndex = idx;
+        renderCue(idx);
+      }
+    }
   }
 
   async function activate() {
@@ -443,10 +626,10 @@
       hideNative(false);
       return;
     }
-    state.cues = result.cues;
-    state.timeline = new C.Timeline(result.cues);
-    state.wordLevel = C.Timeline.wordLevel(result.cues);
+    state.rawCues = result.cues;
+    applyTextOptions();
     state.trackLabel = result.track || '';
+    state.quality = result.quality || 'estimated';
     state.stage = 'ready';
     state.active = true;
     state.cuesLoadedAt = Date.now();
@@ -517,13 +700,28 @@
     chrome.storage.local.set(obj, function () { pushStyleToServer(payload); });
   }
 
+  /** Any look/text change rebuilds the live cue so the change shows immediately. */
+  function rebuildNow() {
+    if (!state.active || !state.timeline || !state.video) return;
+    state.cueIndex = -1;
+    state.wordIndex = -2;
+    const idx = state.timeline.indexAt(state.video.currentTime * 1000);
+    if (idx !== -1) {
+      state.cueIndex = idx;
+      renderCue(idx);
+    } else {
+      clearCue();
+    }
+  }
+
   function onStorageChanged(changes, area) {
     if (area !== 'local' || !changes[STYLE_KEY]) return;
     const prev = state.style;
     state.style = D.withDefaults(changes[STYLE_KEY].newValue);
     if (prev.fontFamily !== state.style.fontFamily || prev.fontWeight !== state.style.fontWeight) ensureFont();
+    if (prev.showSoundTags !== state.style.showSoundTags && state.rawCues.length) applyTextOptions();
     if (state.root) { applyRootStyle(); }
-    if (state.active) { state.cueIndex = -1; state.wordIndex = -2; }
+    rebuildNow();
     sync('style');
   }
 
@@ -539,6 +737,7 @@
         wordLevel: state.wordLevel,
         active: state.active,
         track: state.trackLabel,
+        quality: state.quality,
         tracks: state.availableTracks || [],
         langPref: state.style.langPref,
         fontReady: state.fontReady,
@@ -610,4 +809,11 @@
   });
 
   console.log(LOG + ' content script ready');
+
+  /* Debug handle for automated verification (read-only use). */
+  globalThis.__wordpunchDebug = {
+    state: state,
+    sync: sync,
+    reload: function () { deactivate('debug'); return sync('debug'); }
+  };
 })();

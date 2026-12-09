@@ -1,42 +1,74 @@
 {
   "manifest_version": 3,
   "name": "WordPunch - Kinetic YouTube Subtitles",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Word-by-word animated YouTube subtitles that apply themselves. 1800+ Google Fonts, styles auto-saved locally.",
-  "permissions": ["storage"],
+  "permissions": [
+    "storage"
+  ],
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://fonts.googleapis.com/*",
     "https://fonts.gstatic.com/*",
     "http://127.0.0.1:8799/*"
   ],
-  "background": { "service_worker": "src/background.js" },
+  "background": {
+    "service_worker": "src/background.js"
+  },
   "action": {
     "default_popup": "popup/popup.html",
     "default_title": "WordPunch",
-    "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
-  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["src/page-bridge.js"],
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "src/page-bridge.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["src/defaults.js", "src/captions.js", "src/fonts.js", "src/content.js"],
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "src/defaults.js",
+        "src/captions.js",
+        "src/fonts.js",
+        "src/content.js"
+      ],
       "run_at": "document_start",
       "world": "ISOLATED"
     }
   ],
   "web_accessible_resources": [
-    { "resources": ["data/google-fonts.json"], "matches": ["https://www.youtube.com/*"] }
+    {
+      "resources": [
+        "data/google-fonts.json"
+      ],
+      "matches": [
+        "https://www.youtube.com/*"
+      ]
+    }
   ],
   "commands": {
     "toggle-wordpunch": {
-      "suggested_key": { "default": "Alt+S" },
+      "suggested_key": {
+        "default": "Alt+S"
+      },
       "description": "Toggle WordPunch subtitles"
     }
   }

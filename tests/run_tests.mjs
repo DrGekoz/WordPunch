@@ -189,6 +189,113 @@ check('unavailable weights fall back to the nearest the family has', () => {
   eq(F.weightsForFamily('Unknown Family', [900], known), [900], 'unknown family untouched');
 });
 
+/* ------------------------------------------------------- line window rules */
+
+check('hide-upcoming holds earlier lines and never prints ahead', () => {
+  const cues = C.buildFromJson3(json3);
+  const rows = C.windowRows(cues, 1, 2, true);
+  eq(rows.length, 2, 'two rows held');
+  eq(rows[0].active, false, 'older line is not active');
+  eq(rows[0].cue.text, cues[0].text, 'line 1 held');
+  eq(rows[1].active, true, 'newest line is active');
+  eq(rows[1].cue.text, cues[1].text, 'line 2 is the active one');
+});
+
+check('hide-upcoming with one line shows only the active cue', () => {
+  const cues = C.buildFromJson3(json3);
+  const rows = C.windowRows(cues, 1, 1, true);
+  eq(rows.length, 1, 'single row');
+  eq(rows[0].active, true, 'active');
+  eq(rows[0].cue.text, cues[1].text, 'active cue');
+});
+
+check('hide-upcoming at the first cue has nothing to hold', () => {
+  const cues = C.buildFromJson3(json3);
+  const rows = C.windowRows(cues, 0, 3, true);
+  eq(rows.length, 1, 'only the first cue exists');
+  eq(rows[0].active, true, 'and it is active');
+});
+
+check('hide-upcoming never shows a future cue', () => {
+  const cues = C.buildFromJson3(json3);
+  const rows = C.windowRows(cues, 1, 3, true);
+  const texts = rows.map(function (r) { return r.cue.text; });
+  eq(texts.indexOf(cues[2].text), -1, 'third cue must not appear early');
+});
+
+check('upcoming-on shows the active line first, then the next ones', () => {
+  const cues = C.buildFromJson3(json3);
+  const rows = C.windowRows(cues, 0, 2, false);
+  eq(rows.length, 2, 'two rows');
+  eq(rows[0].active, true, 'active first');
+  eq(rows[0].cue.text, cues[0].text, 'active cue first');
+  eq(rows[1].active, false, 'next cue is preview');
+  eq(rows[1].cue.text, cues[1].text, 'next cue second');
+});
+
+check('line count is clamped and out-of-range indexes return nothing', () => {
+  const cues = C.buildFromJson3(json3);
+  eq(C.windowRows(cues, 0, 99, false).length, Math.min(4, cues.length), 'clamped to 4');
+  eq(C.windowRows(cues, 0, 0, false).length, 1, 'zero becomes one');
+  eq(C.windowRows(cues, -1, 2, true).length, 0, 'negative index');
+  eq(C.windowRows(cues, 99, 2, true).length, 0, 'past the end');
+  eq(C.windowRows(null, 0, 2, true).length, 0, 'no cues');
+});
+
+/* ---------------------------------------------------- text hygiene / tags */
+
+check('speaker arrows are stripped from every word', () => {
+  eq(C.cleanWord('>> hello'), 'hello', 'leading arrows');
+  eq(C.cleanWord('>>'), '', 'arrows only');
+  eq(C.cleanWord('bye >>'), 'bye', 'trailing arrows');
+  eq(C.cleanWord('>>>'), '', 'triple arrows');
+  ok(C.cleanWord('a >> b') === 'a >> b', 'mid-line arrows inside a phrase are left for the filter');
+});
+
+check('tags are recognised in square and round brackets', () => {
+  eq(C.tagOf('[laughter]'), 'laughter', 'square');
+  eq(C.tagOf('(applause)'), 'applause', 'round');
+  eq(C.tagOf('hello'), null, 'not a tag');
+  eq(C.tagOf('[unclosed'), null, 'unclosed');
+});
+
+check('arrows never reach a rendered cue', () => {
+  const cues = C.groupCues(C.expandPhrases([
+    { text: '>>', start: 0, end: 300 },
+    { text: 'hello there', start: 300, end: 1200 }
+  ]));
+  const clean = C.applyTextOptions(cues, false);
+  const text = clean.map(function (c) { return c.text; }).join(' ');
+  eq(text.indexOf('>>'), -1, 'no arrows in ' + JSON.stringify(text));
+});
+
+check('tags are hidden by default and kept when accessibility captions is on', () => {
+  const cues = C.groupCues(C.expandPhrases([
+    { text: '[laughter]', start: 0, end: 400 },
+    { text: 'that was funny', start: 400, end: 2000 }
+  ]));
+  const off = C.applyTextOptions(cues, false);
+  const offText = off.map(function (c) { return c.text; }).join(' ');
+  eq(offText.indexOf('laughter'), -1, 'tag hidden: ' + offText);
+
+  const on = C.applyTextOptions(cues, true);
+  const onWords = on[0].words;
+  eq(onWords[0].text, '[laughter]', 'tag kept');
+  eq(onWords[0].tag, true, 'tag flagged for styling');
+  eq(on[0].text, '[laughter] that was funny', 'spacing around the tag');
+});
+
+check('multi-word tags stay one token', () => {
+  const parts = C.mergeTagParts(['[sighs', 'heavily]', 'and', 'leaves']);
+  eq(parts, ['[sighs heavily]', 'and', 'leaves'], 'merged');
+});
+
+check('empty cues disappear once their text is filtered out', () => {
+  const cues = [{ start: 0, end: 500, words: [{ text: '[music]', start: 0, end: 500 }], text: '[music]' }];
+  eq(C.applyTextOptions(cues, false).length, 0, 'tag-only cue dropped');
+  eq(C.applyTextOptions(cues, true).length, 1, 'kept when tags are on');
+});
+
 /* ------------------------------------------------------------------ report */
 
 setTimeout(() => {

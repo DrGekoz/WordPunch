@@ -8,7 +8,7 @@
 <body>
   <header class="head">
     <div class="brand">
-      <span class="mark">W</span>
+      <img class="mark" src="../icons/brand.png" alt="WordPunch" />
       <div>
         <h1>WordPunch</h1>
         <p class="sub">Kinetic YouTube subtitles</p>
@@ -30,8 +30,8 @@
   </section>
 
   <section class="row two">
-    <label class="chip"><input type="checkbox" id="videosOn" /><span>Videos</span></label>
-    <label class="chip"><input type="checkbox" id="shortsOn" /><span>Shorts</span></label>
+    <label class="chip"><input type="checkbox" id="videosOn" /><span class="box"></span><span class="glyph">▶</span><span>Videos</span></label>
+    <label class="chip"><input type="checkbox" id="shortsOn" /><span class="box"></span><span class="glyph">⚡</span><span>Shorts</span></label>
   </section>
 
   <section class="preview-wrap">
@@ -102,7 +102,9 @@
       <label>Outline <input type="color" id="outlineColor" /></label>
       <label>Accent <input type="color" id="accentColor" /></label>
     </div>
-    <label class="chip wide"><input type="checkbox" id="uppercase" /><span>UPPERCASE</span></label>
+    <label class="chip wide"><input type="checkbox" id="uppercase" /><span class="box"></span><span class="glyph">Aa</span><span>Uppercase</span></label>
+    <label class="chip wide"><input type="checkbox" id="hideUpcoming" /><span class="box"></span><span class="glyph">▤</span><span>Hide upcoming words</span></label>
+    <label class="chip wide"><input type="checkbox" id="showSoundTags" /><span class="box"></span><span class="glyph">♪</span><span>Accessibility captions (show [tags])</span></label>
   </section>
 
   <footer class="foot">
@@ -111,6 +113,7 @@
   </footer>
 
   <script src="../src/defaults.js"></script>
+  <script src="../src/captions.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

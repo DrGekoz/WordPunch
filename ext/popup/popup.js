@@ -12,6 +12,8 @@
     saveTimer: 0,
     previewTimer: 0,
     previewWord: -1,
+    previewStep: 0,
+    previewLine: 0,
     fontListFor: '',
     langSignature: ''
   };
@@ -125,6 +127,8 @@
     $('outlineColor').value = toHex(s.outlineColor);
     $('accentColor').value = toHex(s.accentColor);
     $('uppercase').checked = !!s.uppercase;
+    $('hideUpcoming').checked = !!s.hideUpcoming;
+    $('showSoundTags').checked = !!s.showSoundTags;
 
     document.querySelectorAll('.preset').forEach(function (el) {
       el.classList.toggle('active', el.dataset.preset === s.preset);
@@ -151,6 +155,7 @@
       btn.addEventListener('click', function () {
         const patch = Object.assign({}, p, { preset: key });
         delete patch.label;
+        delete patch.animation;   // animation is chosen separately
         state.style = Object.assign({}, state.style, patch);
         loadFontForPreview(state.style.fontFamily, state.style.fontWeight);
         renderControls();
@@ -235,48 +240,114 @@
 
   /* ------------------------------------------------------------------- preview */
 
-  const SAMPLE_A = ['THIS', 'IS', 'WHAT', 'YOUR', 'SUBTITLES', 'LOOK', 'LIKE'];
-  const SAMPLE_B = ['THE', 'WORDS', 'PUNCH', 'IN', 'ON', 'THE', 'BEAT'];
+  const SAMPLE_LINES = [
+    ['THIS', 'IS', 'WHAT', 'YOUR', 'SUBTITLES', 'LOOK', 'LIKE'],
+    ['THE', 'WORDS', 'PUNCH', 'IN', 'ON', 'THE', 'BEAT'],
+    ['EVERY', 'CUE', 'LANDS', 'ON', 'TIME'],
+    ['STYLE', 'SAVED', 'TO', 'LOOPBACK'],
+    ['[LAUGHTER]', 'THAT', 'WAS', 'TOO', 'GOOD']
+  ];
 
-  function renderPreview() {
+  const TAG_RE = /^[\[(][^\])]{1,60}[\])]$/;
+
+  const SAMPLE_CUES = SAMPLE_LINES.map(function (ws) {
+    return { text: ws.join(' '), words: ws.map(function (t) { return { text: t, start: 0, end: 0 }; }) };
+  });
+
+  /** Mirror the real viewer: tags only survive when Accessibility captions is on. */
+  function previewCues() {
+    const showTags = !!state.style.showSoundTags;
+    return SAMPLE_CUES.map(function (cue) {
+      const words = cue.words.filter(function (w) { return showTags || !TAG_RE.test(w.text); });
+      return { words: words, text: words.map(function (w) { return w.text; }).join(' ') };
+    });
+  }
+
+  const WORDWISE = { karaoke: 1 };
+
+  function animClassFor(anim) {
+    if (anim === 'pop') return 'in-pop';
+    if (anim === 'slide') return 'in-slide';
+    if (anim === 'bounce') return 'in-bounce';
+    if (anim === 'none') return '';
+    return 'in-fade';
+  }
+
+  /** Draw one preview frame using the same rules the real overlay uses. */
+  function drawPreview(step) {
     const block = $('previewBlock');
     const lines = Math.max(1, Math.min(4, Number(state.style.linesShown) || 1));
-    block.innerHTML = '';
     const anim = state.style.animation;
-    const animClass = anim === 'pop' ? 'in-pop' : anim === 'slide' ? 'in-slide' :
-      anim === 'bounce' ? 'in-bounce' : 'in-fade';
+    const hide = !!state.style.hideUpcoming;
+    const reveal = hide || anim === 'typewriter';
+    const view = previewCues();
+    const cursor = state.previewLine % view.length;
+    const rows = globalThis.WordPunchCaptions.windowRows(view, cursor, lines, hide);
+    const activeRow = rows.filter(function (r) { return r.active; })[0];
+    const activeLen = activeRow ? activeRow.cue.words.length : 1;
+    const idx = reveal ? Math.min(step, activeLen - 1) : activeLen - 1;
+    const wordAnim = anim === 'pop' ? ' a-pop' : anim === 'slide' ? ' a-slide' : anim === 'bounce' ? ' a-bounce' : '';
 
-    for (let k = 0; k < lines; k++) {
-      const words = k === 0 ? SAMPLE_A : (k === 1 ? SAMPLE_B : SAMPLE_A);
+    block.innerHTML = '';
+    rows.forEach(function (row) {
       const line = document.createElement('div');
-      line.className = 'wp-line' + (k === 0 ? ' ' + animClass : ' idle');
+      line.className = 'wp-line' + (row.active ? '' : ' idle');
       line.style.cssText = cssFor(state.style);
       line.style.setProperty('--wp-anim', (state.style.animMs || 180) + 'ms');
       line.style.setProperty('--wp-accent', state.style.accentColor);
-      words.forEach(function (w, i) {
+      row.cue.words.forEach(function (w, i) {
         const span = document.createElement('span');
-        span.className = 'wp-w' + (k === 0 && i === 0 ? ' cur' : '');
-        span.textContent = w;
+        let name = 'wp-w';
+        if (row.active) {
+          if (reveal && i > idx) name += ' hid';
+          if (i === idx && anim === 'karaoke') name += ' cur';
+          if (i === idx && anim === 'typewriter') name += ' caret';
+          if (i === idx && wordAnim) name += wordAnim;
+          if (anim === 'typewriter') {
+            for (const ch of Array.from(w.text)) {
+              const c = document.createElement('span');
+              c.className = 'wp-c' + (i < idx || (i === idx && step > 0) ? ' on' : '');
+              c.textContent = ch;
+              span.appendChild(c);
+            }
+          } else {
+            span.textContent = w.text;
+          }
+        } else {
+          span.textContent = w.text;
+        }
         line.appendChild(span);
-        if (i < words.length - 1) line.appendChild(document.createTextNode(' '));
+        if (i < row.cue.words.length - 1) line.appendChild(document.createTextNode(' '));
       });
       block.appendChild(line);
-    }
-    startPreviewLoop();
+    });
   }
 
-  function startPreviewLoop() {
+  function renderPreview() {
     clearInterval(state.previewTimer);
-    state.previewWord = 0;
+    state.previewStep = 0;
+    drawPreview(0);
+    const anim = state.style.animation;
+    const wordwise = anim !== 'none' || !!state.style.hideUpcoming;
+    const view = previewCues();
+    const len = Math.max(1, view[state.previewLine % view.length].words.length);
+    if (anim === 'none' && !state.style.hideUpcoming) return;
+    const tick = Math.max(140, (state.style.animMs || 180) * 2.2);
     state.previewTimer = setInterval(function () {
-      const line = $('previewBlock').querySelector('.wp-line');
-      if (!line) return;
-      const words = line.querySelectorAll('.wp-w');
-      if (!words.length) return;
-      words.forEach(function (w) { w.classList.remove('cur'); });
-      state.previewWord = (state.previewWord + 1) % words.length;
-      words[state.previewWord].classList.add('cur');
-    }, Math.max(160, (state.style.animMs || 180) * 2.2));
+      state.previewStep++;
+      if (wordwise && state.previewStep >= len) {
+        state.previewStep = 0;
+        state.previewLine++;
+        drawPreview(0);
+        return;
+      }
+      if (!wordwise) {
+        state.previewLine++;
+        drawPreview(0);
+        return;
+      }
+      drawPreview(state.previewStep);
+    }, tick);
   }
 
   /* -------------------------------------------------------------------- status */
@@ -379,6 +450,8 @@
     $('videosOn').addEventListener('change', function (e) { setStyle({ videosOn: e.target.checked }, true); });
     $('shortsOn').addEventListener('change', function (e) { setStyle({ shortsOn: e.target.checked }, true); });
     $('uppercase').addEventListener('change', function (e) { setStyle({ uppercase: e.target.checked }); });
+    $('hideUpcoming').addEventListener('change', function (e) { setStyle({ hideUpcoming: e.target.checked }); });
+    $('showSoundTags').addEventListener('change', function (e) { setStyle({ showSoundTags: e.target.checked }, true); });
 
     $('animation').addEventListener('change', function (e) { setStyle({ animation: e.target.value }); });
 

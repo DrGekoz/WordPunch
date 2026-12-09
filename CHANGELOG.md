@@ -1,0 +1,35 @@
+# Changelog
+
+## 1.0.2
+
+- Animations are now **per word**, not per line. Pop / slide / bounce trigger on every word as it is
+  spoken instead of only the first word of each line.
+- **Typewriter** prints letter by letter, paced by each word's own measured duration.
+- Removed **Word by word reveal** and **Cue fade** — both were indistinguishable from Karaoke.
+- **Uppercase** (and every other look change) now repaints the live cue immediately.
+- Animations no longer drag font/colour with them: presets change the look, the animation dropdown
+  changes only the motion.
+- `>>` speaker-change arrows are stripped and can never appear on screen.
+- New **Accessibility captions** switch (off by default): `[laughter]`, `(applause)` and friends are
+  dropped unless it is on, and render as tagged words with correct spacing when it is.
+- `Lines shown` defaults to 1; with hide-upcoming on it holds earlier lines instead of printing ahead.
+
+## 1.0.1
+
+- `Lines shown` now defaults to **1**.
+- With **Hide upcoming words** on, `Lines shown` is a hold-window instead of a print-ahead preview:
+  the active line sits at the bottom and earlier lines stay on screen above it until newer lines
+  push them out. With 2 lines, line 1 is held while line 2 prints, and nothing upcoming is shown
+  early. Turn the toggle off and the older top-first preview behaviour returns.
+- Popup and localhost previews now use the same row rules as the real overlay, including the
+  typewriter caret and cue-level entrance animations.
+- Checkbox/chip controls restyled to match the settings panels.
+
+## 1.0.0
+
+- Clean-room WordPunch: auto-applying, word-level subtitle overlay for YouTube videos and Shorts.
+- Timings captured from the player's own caption request (YouTube's `timedtext` endpoint now returns
+  an empty 200 body, and forged transcript calls 400), with the transcript panel as fallback.
+- 1,839 Google Fonts, searchable, loaded as woff2 bytes through the FontFace API.
+- Eight animations, 1-4 lines, independent Videos/Shorts switches, `Alt+S`.
+- Style auto-saved to chrome.storage and mirrored to a local server on 127.0.0.1:8799 with an editor page.

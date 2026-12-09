@@ -71,6 +71,18 @@
               res.clone().json().then(function (j) { remember(j, 'fetch'); }).catch(function () {});
             } catch (e) {}
           }).catch(function () {});
+        } else if (url.indexOf('/youtubei/v1/get_transcript') !== -1) {
+          result.then(function (res) {
+            try {
+              res.clone().text().then(function (t) { noteTranscriptText(t); }).catch(function () {});
+            } catch (e) {}
+          }).catch(function () {});
+        } else if (url.indexOf('/api/timedtext') !== -1) {
+          result.then(function (res) {
+            try {
+              res.clone().text().then(function (t) { noteTimedText(t); }).catch(function () {});
+            } catch (e) {}
+          }).catch(function () {});
         }
       } catch (e) {}
       return result;
@@ -88,9 +100,18 @@
     XMLHttpRequest.prototype.send = function () {
       const self = this;
       try {
-        if (String(self.__wordpunchUrl || '').indexOf('/youtubei/v1/player') !== -1) {
+        const u = String(self.__wordpunchUrl || '');
+        if (u.indexOf('/youtubei/v1/player') !== -1) {
           self.addEventListener('load', function () {
             try { remember(JSON.parse(self.responseText), 'xhr'); } catch (e) {}
+          });
+        } else if (u.indexOf('/youtubei/v1/get_transcript') !== -1) {
+          self.addEventListener('load', function () {
+            try { noteTranscriptText(self.responseText); } catch (e) {}
+          });
+        } else if (u.indexOf('/api/timedtext') !== -1) {
+          self.addEventListener('load', function () {
+            try { noteTimedText(self.responseText); } catch (e) {}
           });
         }
       } catch (e) {}
@@ -98,10 +119,136 @@
     };
   } catch (e) {}
 
+  /* ---- transcript ---- *
+   * A forged /youtubei/v1/get_transcript POST is refused with 400 "Precondition check failed",
+   * and the old timedtext endpoint answers 200 with an empty body. So we let YouTube make its own
+   * request: open the transcript panel, capture the response through the fetch/XHR hooks above,
+   * and parse that. YouTube's request carries whatever token it wants; we never fake one.
+   */
+
+  let capture = null; // {videoId, ts, cues}
+  let weOpenedPanel = false;
+  let ttCapture = null; // {videoId, ts, text} — the player's own caption track, millisecond timing
+
+  function noteTimedText(text) {
+    if (!text || text.trim().length < 40) return;
+    ttCapture = { videoId: currentVideoId(), ts: Date.now(), text: text };
+  }
+
+  function currentVideoId() {
+    try {
+      const q = new URLSearchParams(location.search).get('v');
+      if (q) return q;
+      const m = location.pathname.match(/\/shorts\/([A-Za-z0-9_-]{6,})/);
+      if (m) return m[1];
+    } catch (e) { /* ignore */ }
+    const l = current();
+    return (l && l.videoId) || '';
+  }
+
+  function collectCues(root, out) {
+    if (!root || typeof root !== 'object') return;
+    if (Array.isArray(root)) {
+      for (const item of root) collectCues(item, out);
+      return;
+    }
+    if (root.transcriptCueRenderer) {
+      const r = root.transcriptCueRenderer;
+      const cue = r.cue || {};
+      const text = cue.simpleText || (cue.runs || []).map(function (x) { return x.text; }).join('');
+      const start = Number(r.startOffsetMs || 0);
+      const dur = Number(r.durationMs || 0);
+      if (text && text.trim()) out.push([start, dur, text.trim()]);
+    }
+    for (const key in root) collectCues(root[key], out);
+  }
+
+  function noteTranscriptText(text) {
+    try {
+      const cues = [];
+      collectCues(JSON.parse(text), cues);
+      if (cues.length) {
+        capture = { videoId: currentVideoId(), ts: Date.now(), cues: cues };
+      }
+    } catch (e) { /* not JSON we care about */ }
+  }
+
+  function transcriptButton() {
+    return document.querySelector('ytd-video-description-transcript-section-renderer button') ||
+      document.querySelector('button[aria-label*="ranscript" i]');
+  }
+
+  function closePanel() {
+    const btn = document.querySelector('ytd-engagement-panel-title-header-renderer #visibility-button button') ||
+      document.querySelector('ytd-engagement-panel-title-header-renderer button[aria-label*="lose" i]');
+    if (btn) {
+      try { btn.click(); } catch (e) { /* ignore */ }
+    }
+  }
+
+  async function openTranscript() {
+    let btn = transcriptButton();
+    if (!btn) {
+      const expand = document.querySelector('ytd-watch-metadata #expand') ||
+        document.querySelector('#description-inline-expander #expand') ||
+        document.querySelector('tp-yt-paper-button#expand');
+      if (expand) {
+        try { expand.click(); } catch (e) { /* ignore */ }
+        await new Promise(function (r) { setTimeout(r, 700); });
+      }
+      btn = transcriptButton();
+    }
+    if (!btn) return false;
+    weOpenedPanel = true;
+    try { btn.click(); } catch (e) { return false; }
+    return true;
+  }
+
+  async function getTranscript() {
+    const id = currentVideoId();
+    if (capture && capture.videoId === id && Date.now() - capture.ts < 300000) {
+      return { cues: capture.cues, cached: true };
+    }
+    if (!(await openTranscript())) return null;
+    const deadline = Date.now() + 9000;
+    while (Date.now() < deadline) {
+      if (capture && capture.videoId === id) {
+        if (weOpenedPanel) {
+          weOpenedPanel = false;
+          setTimeout(closePanel, 400);
+        }
+        return { cues: capture.cues, cached: false };
+      }
+      await new Promise(function (r) { setTimeout(r, 250); });
+    }
+    return null;
+  }
+
   /* ---- answer requests ---- */
   document.addEventListener('wordpunch:request-tracks', function () {
     let detail;
     try { detail = JSON.stringify(payload()); } catch (e) { detail = 'null'; }
     document.dispatchEvent(new CustomEvent('wordpunch:tracks', { detail: detail }));
+  });
+
+  document.addEventListener('wordpunch:request-timedtext', function () {
+    const id = currentVideoId();
+    let detail = 'null';
+    if (ttCapture && ttCapture.videoId === id) {
+      try {
+        detail = JSON.stringify({ text: ttCapture.text, ageMs: Date.now() - ttCapture.ts });
+      } catch (e) { detail = 'null'; }
+    }
+    document.dispatchEvent(new CustomEvent('wordpunch:timedtext', { detail: detail }));
+  });
+
+  document.addEventListener('wordpunch:request-transcript', function () {
+    getTranscript().then(function (result) {
+      let detail = 'null';
+      try { detail = JSON.stringify(result); } catch (e) { /* ignore */ }
+      document.dispatchEvent(new CustomEvent('wordpunch:transcript', { detail: detail }));
+    }).catch(function () {
+      document.dispatchEvent(new CustomEvent('wordpunch:transcript', { detail: 'null' }));
+    });
   });
 })();

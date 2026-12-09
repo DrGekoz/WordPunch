@@ -122,6 +122,14 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self._json(404, {"ok": False, "error": "fonts.json missing"})
             return
+        if path == "/logo":
+            logo = os.path.join(ROOT, "ext", "icons", "brand.png")
+            try:
+                with open(logo, "rb") as fh:
+                    self._send(200, fh.read(), "image/png")
+            except OSError:
+                self._json(404, {"ok": False, "error": "logo missing"})
+            return
         if path == "/health":
             self._json(200, {"ok": True})
             return
