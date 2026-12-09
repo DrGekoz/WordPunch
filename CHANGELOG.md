@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0
+
+- **A capital letter forces a new line.** Each caption is split into display lines at every
+  sentence-style capital, so one spoken line finishes and the next begins on the next capital instead
+  of everything running together. All-caps words are ignored (shouting is not a sentence start), and
+  leading punctuation still counts, so `"Hello` and `...And` break correctly.
+- Splits keep their own word timings, so karaoke, hidden-upcoming words, multi-line windows, the sync
+  lead and the live preview all behave exactly as before.
+- New **New line on capital letters** toggle in the popup and editor (on by default) for tracks where
+  name lists or shouted phrases make the rule too choppy.
+- Verified against a real 400-cue caption track: 395 filtered cues became 567 lines and no line held a
+  capital after its first word.
+
 ## 1.0.10
 
 - **The preview is now the real thing.** The popup asks the content script what is on screen and draws

@@ -324,6 +324,62 @@ check('speech is never dropped when tags are off', () => {
   }
 });
 
+/* --------------------------------------------------- capital letters force a new line */
+
+function words(list, step = 300) {
+  return list.map(function (w, i) {
+    return { text: w, start: i * step, end: (i + 1) * step };
+  });
+}
+
+check('a capitalised word starts a new line', () => {
+  const cue = { start: 0, end: 2100, text: 'is the best Adam Ray This character ever.',
+                words: words(['is', 'the', 'best', 'Adam', 'Ray', 'This', 'character', 'ever.']) };
+  const parts = C.splitCueAtCapitals(cue);
+  eq(parts.length, 4, 'four lines: every capital starts one');
+  eq(parts[0].text, 'is the best', 'first');
+  eq(parts[1].text, 'Adam', 'name');
+  eq(parts[2].text, 'Ray', 'name');
+  eq(parts[3].text, 'This character ever.', 'last');
+});
+
+check('split lines keep their own word timings', () => {
+  const cue = { start: 0, end: 1200, text: 'and then Bob spoke',
+                words: words(['and', 'then', 'Bob', 'spoke']) };
+  const parts = C.splitCueAtCapitals(cue);
+  eq(parts.length, 2, 'two lines');
+  eq(parts[0].end, 600, 'first line ends with its last word');
+  eq(parts[1].start, 600, 'second line starts with its first word');
+  eq(parts[1].words.length, 2, 'words carried over');
+});
+
+check('a cue with no capitals is untouched', () => {
+  const cue = { start: 0, end: 900, text: 'we went home quietly',
+                words: words(['we', 'went', 'home', 'quietly']) };
+  const parts = C.splitCueAtCapitals(cue);
+  eq(parts.length, 1, 'one line');
+  eq(parts[0].text, 'we went home quietly', 'text kept');
+});
+
+check('leading punctuation still counts as a capital', () => {
+  eq(C.startsCapital({ text: '"Hello' }), true, 'quoted');
+  eq(C.startsCapital({ text: '...And' }), true, 'ellipsis');
+  eq(C.startsCapital({ text: 'don\'t' }), false, 'lowercase');
+  eq(C.startsCapital({ text: '42' }), false, 'digits');
+  eq(C.startsCapital({ text: 'OK' }), false, 'acronyms are shouted, not a new line');
+  eq(C.startsCapital({ text: 'THIS' }), false, 'all caps is not a sentence start');
+});
+
+check('a whole track can be split in one pass', () => {
+  const cues = [
+    { start: 0, end: 600, text: 'one two', words: words(['one', 'two']) },
+    { start: 600, end: 1500, text: 'then Sarah left', words: words(['then', 'Sarah', 'left']) }
+  ];
+  const out = C.splitCuesAtCapitals(cues);
+  eq(out.length, 3, 'three lines total');
+  eq(out.map(c => c.text).join(' | '), 'one two | then | Sarah left', 'order preserved');
+});
+
 /* ------------------------------------------------------------- defaults/on-by-default */
 
 check('the master switch ships on', () => {

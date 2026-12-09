@@ -588,7 +588,8 @@
 
   /** Rebuild the drawn cues from the raw ones using the current text settings. */
   function applyTextOptions() {
-    const cues = C.applyTextOptions(state.rawCues || [], !!state.style.showSoundTags);
+    let cues = C.applyTextOptions(state.rawCues || [], !!state.style.showSoundTags);
+    if (state.style.breakOnCapital) cues = C.splitCuesAtCapitals(cues);
     state.cues = cues;
     state.timeline = cues.length ? new C.Timeline(cues) : null;
     state.wordLevel = C.Timeline.wordLevel(cues);
@@ -751,7 +752,8 @@
     const prev = state.style;
     state.style = next || state.style;
     if (prev.fontFamily !== state.style.fontFamily || prev.fontWeight !== state.style.fontWeight) ensureFont();
-    if (prev.showSoundTags !== state.style.showSoundTags && state.rawCues.length) applyTextOptions();
+    if ((prev.showSoundTags !== state.style.showSoundTags ||
+         prev.breakOnCapital !== state.style.breakOnCapital) && state.rawCues.length) applyTextOptions();
     if (state.root) applyRootStyle();
 
     // The master switch (and the per-page switches) live here: off must tear the overlay down,

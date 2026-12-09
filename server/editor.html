@@ -207,6 +207,7 @@
       <label class="chip"><input type="checkbox" id="uppercase"><span class="box"></span><span class="glyph">Aa</span><span>Uppercase</span></label>
       <label class="chip"><input type="checkbox" id="hideUpcoming"><span class="box"></span><span class="glyph">▤</span><span>Hide upcoming words</span></label>
       <label class="chip"><input type="checkbox" id="showSoundTags"><span class="box"></span><span class="glyph">♪</span><span>Accessibility captions</span></label>
+      <label class="chip"><input type="checkbox" id="breakOnCapital"><span class="box"></span><span class="glyph">A</span><span>New line on capitals</span></label>
     </div>
 
     <div class="save">
@@ -222,7 +223,7 @@ const DEFAULTS = {
   fontSize:52, color:'#FFFFFF', outlineWidth:3, outlineColor:'#000000', shadowIntensity:.55,
   backgroundColor:'transparent', padding:0, borderRadius:0, letterSpacing:0, lineHeight:1.15,
   positionBottom:12, animation:'karaoke', animMs:180, accentColor:'#FFD400', uppercase:true,
-  linesShown:1, langPref:'auto', hideUpcoming:true, showSoundTags:false,
+  linesShown:1, langPref:'auto', hideUpcoming:true, showSoundTags:false, breakOnCapital:true,
   sync: { global: 0, byAnim: { karaoke: 0, typewriter: 0, pop: 0, slide: 0, bounce: 0, none: 0 } }
 };
 const PRESETS = {
@@ -414,6 +415,7 @@ function syncControls(){
   $('uppercase').checked = !!style.uppercase;
   $('hideUpcoming').checked = !!style.hideUpcoming;
   $('showSoundTags').checked = !!style.showSoundTags;
+  $('breakOnCapital').checked = style.breakOnCapital !== false;
   document.querySelectorAll('#presets button').forEach(b=>b.classList.toggle('on', b.dataset.p===style.preset));
 }
 
@@ -564,6 +566,7 @@ async function boot(){
   $('uppercase').onchange = e=>{ style.uppercase=e.target.checked; renderPreview(); save(); };
   $('hideUpcoming').onchange = e=>{ style.hideUpcoming=e.target.checked; renderPreview(); save(); };
   $('showSoundTags').onchange = e=>{ style.showSoundTags=e.target.checked; renderPreview(); save(); };
+  $('breakOnCapital').onchange = e=>{ style.breakOnCapital=e.target.checked; renderPreview(); save(true); };
 
   loadFont(style.fontFamily, style.fontWeight);
   syncControls(); renderFonts(); renderPreview();

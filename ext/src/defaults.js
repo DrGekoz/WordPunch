@@ -24,6 +24,7 @@
     uppercase: true,
     linesShown: 1,
     langPref: 'auto',
+    breakOnCapital: true,
     hideUpcoming: true,
     showSoundTags: false,
     // Timing trim, in milliseconds. Positive = triggered earlier so the animation lands sooner.

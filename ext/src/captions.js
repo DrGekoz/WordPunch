@@ -324,6 +324,60 @@
     return Math.round((Number(byAnim[anim]) || 0) + (Number(sync.global) || 0));
   }
 
+  /**
+   * Does this word begin a sentence-like phrase? Leading punctuation is ignored ("Hello, ...And).
+   * ALL-CAPS words are shouting, not a new line, so a word only qualifies when it has lowercase
+   * letters after the capital: "Hey," and "Texas" do, "THIS" and "OK" do not.
+   */
+  function startsCapital(word) {
+    const text = String((word && word.text) || '');
+    const m = text.match(/[A-Za-z]/);
+    if (!m) return false;
+    if (m[0] !== m[0].toUpperCase()) return false;
+    const after = text.slice(text.indexOf(m[0]) + 1);
+    return /[a-z]/.test(after);
+  }
+
+  /**
+   * Split one cue into display lines so every capitalised word begins a new line — the literal rule:
+   * no exceptions for runs of capitals, so "Adam Ray" becomes two lines. If that reads too choppy on a
+   * name-heavy track, `breakOnCapital` turns the whole rule off in the options.
+   */
+  function splitCueAtCapitals(cue) {
+    const words = (cue && cue.words) || [];
+    if (words.length < 2) return [cue];
+
+    const groups = [];
+    let cur = [];
+    for (let i = 0; i < words.length; i++) {
+      if (i > 0 && startsCapital(words[i])) {
+        groups.push(cur);
+        cur = [];
+      }
+      cur.push(words[i]);
+    }
+    if (cur.length) groups.push(cur);
+    if (groups.length < 2) return [cue];
+
+    return groups.map(function (g) {
+      return {
+        start: g[0].start,
+        end: g[g.length - 1].end,
+        text: g.map(function (w) { return w.text; }).join(' '),
+        words: g
+      };
+    });
+  }
+
+  /** Apply the capital rule across a whole track. */
+  function splitCuesAtCapitals(cues) {
+    const out = [];
+    for (const cue of cues || []) {
+      for (const part of splitCueAtCapitals(cue)) out.push(part);
+    }
+    return out;
+  }
+
   class Timeline {
     constructor(cues) {
       this.cues = (cues || []).slice().sort(function (a, b) { return a.start - b.start; });
@@ -382,6 +436,9 @@
     timingQuality: timingQuality,
     windowRows: windowRows,
     syncLead: syncLead,
+    splitCueAtCapitals: splitCueAtCapitals,
+    splitCuesAtCapitals: splitCuesAtCapitals,
+    startsCapital: startsCapital,
     syncTrim: syncTrim,
     ENTRANCE_ANIMS: ENTRANCE_ANIMS,
     cleanWord: cleanWord,

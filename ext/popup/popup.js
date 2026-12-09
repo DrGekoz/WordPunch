@@ -162,6 +162,7 @@
     $('uppercase').checked = !!s.uppercase;
     $('hideUpcoming').checked = !!s.hideUpcoming;
     $('showSoundTags').checked = !!s.showSoundTags;
+    $('breakOnCapital').checked = s.breakOnCapital !== false;
 
     document.querySelectorAll('.preset').forEach(function (el) {
       el.classList.toggle('active', el.dataset.preset === s.preset);
@@ -586,6 +587,7 @@
     $('uppercase').addEventListener('change', function (e) { setStyle({ uppercase: e.target.checked }); });
     $('hideUpcoming').addEventListener('change', function (e) { setStyle({ hideUpcoming: e.target.checked }); });
     $('showSoundTags').addEventListener('change', function (e) { setStyle({ showSoundTags: e.target.checked }, true); });
+    $('breakOnCapital').addEventListener('change', function (e) { setStyle({ breakOnCapital: e.target.checked }, true); });
 
     $('animation').addEventListener('change', function (e) { setStyle({ animation: e.target.value }); });
 
