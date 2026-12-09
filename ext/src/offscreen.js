@@ -1,155 +1,121 @@
 /* WordPunch — local captions.
  *
- * Runs Whisper (whisper-base.en, quantised, ~75 MB) inside an offscreen document using the vendored
- * transformers.js bundle. The model is fetched once from HuggingFace and cached by the browser, so
- * after the first download it works offline. Nothing about the audio or the text leaves the machine.
+ * Two engines, both entirely on this machine:
  *
- * The content script captures the video element's own audio track and streams 16 kHz mono PCM here;
- * this file transcribes it in windows and returns word-level timestamps.
+ *  1. Parakeet TDT 0.6B (English), streaming, WebGPU encoder + WASM decoder, via the vendored
+ *     parakeet.js. ~640 MB of ONNX, downloaded once into IndexedDB and reused offline afterwards.
+ *     This is the engine that keeps up with the playhead.
+ *  2. Moonshine tiny, streaming, ~27 MB, via the transformers.js bundle that was already vendored.
+ *     It answers while Parakeet is still downloading, and stays as the fallback when there is no
+ *     WebGPU adapter.
+ *
+ * The content script taps the video element's audio track, records short self-contained segments and
+ * sends them here; this file decodes them to 16 kHz mono and returns word-level timestamps.
  */
+import { fromHub } from '../vendor/parakeet/src/index.js';
 import { pipeline, env } from '../vendor/transformers.min.js';
 
-const MODEL = 'Xenova/whisper-base.en';
-const WINDOW_SECONDS = 6;   // short windows keep the captions close to the playhead
+const PARAKEET_KEY = 'parakeet-tdt-0.6b-v2';   // English-only 0.6B ("unified EN" family)
+const MOONSHINE_MODEL = 'onnx-community/moonshine-tiny-ONNX';
 const SAMPLE_RATE = 16000;
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
-
-// The runtime ships with the extension: an extension page is not allowed to pull a script or a wasm
-// module off a CDN, which is exactly what made the first attempt fail with "no available backend".
 if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
   env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL('vendor/ort/');
-  env.backends.onnx.wasm.numThreads = 1;   // no cross-origin isolation in an offscreen document
+  env.backends.onnx.wasm.numThreads = 1;
   env.backends.onnx.wasm.proxy = false;
 }
 
-let asrPromise = null;
-let buffer = new Float32Array(0);
-let bufferStartMs = 0;
+let parakeetPromise = null;
+let parakeetModel = null;
+let streamer = null;
+let moonshinePromise = null;
+let moonshinePipe = null;
 let busy = false;
-let heardMs = 0;
 let lastRms = 0;
 let batches = 0;
+let heardMs = 0;
+let engineName = '';
+const pending = [];   // words waiting for the tab to collect them
+let backendName = '';
 
 function post(msg) {
   chrome.runtime.sendMessage(Object.assign({ source: 'wp-offscreen' }, msg)).catch(function () {});
 }
 
-async function getPipeline() {
-  if (!asrPromise) {
-    asrPromise = pipeline('automatic-speech-recognition', MODEL, {
-      dtype: 'q8',
-      progress_callback: function (p) {
-        if (p && p.status === 'progress' && p.total) {
-          post({ type: 'wp:whisper-progress', file: p.file, loaded: p.loaded, total: p.total,
-                 pct: Math.round((p.loaded / p.total) * 100) });
-        } else if (p && p.status === 'done') {
-          post({ type: 'wp:whisper-progress', file: p.file, pct: 100 });
-        }
+function loadParakeet() {
+  if (parakeetPromise) return parakeetPromise;
+  parakeetPromise = fromHub(PARAKEET_KEY, {
+    backend: 'webgpu',
+    encoderQuant: 'int8',
+    decoderQuant: 'int8',
+    preprocessorBackend: 'js',
+    progress: function (p) {
+      if (p && p.total) {
+        post({
+          type: 'wp:whisper-progress',
+          file: p.file,
+          loaded: p.loaded,
+          total: p.total,
+          pct: Math.round((p.loaded / p.total) * 100)
+        });
       }
-    }).then(function (pipe) {
-      post({ type: 'wp:whisper-ready' });
-      return pipe;
-    }).catch(function (err) {
-      asrPromise = null;
-      post({ type: 'wp:whisper-error', error: String(err && err.message || err) });
-      throw err;
-    });
-  }
-  return asrPromise;
-}
-
-function appendPcm(samples) {
-  const merged = new Float32Array(buffer.length + samples.length);
-  merged.set(buffer, 0);
-  merged.set(samples, buffer.length);
-  buffer = merged;
-}
-
-async function transcribeWindow(pipe, pcm, offsetMs) {
-  // whisper-base.en is English-only: passing language/task makes onnxruntime-whisper throw
-  const out = await pipe(pcm, {
-    chunk_length_s: 30,
-    stride_length_s: 5,
-    return_timestamps: 'word'
+    }
+  }).then(function (model) {
+    parakeetModel = model;
+    try {
+      streamer = model.createStreamingTranscriber();
+    } catch (e) {
+      streamer = null;
+    }
+    engineName = 'parakeet';
+    backendName = 'parakeet/webgpu';
+    post({ type: 'wp:whisper-ready', backend: 'parakeet 0.6B (webgpu)' });
+    return model;
+  }).catch(function (err) {
+    parakeetPromise = null;
+    post({ type: 'wp:whisper-error', error: 'parakeet: ' + String(err && err.message || err) });
+    throw err;
   });
-  const chunks = (out && out.chunks) || [];
-  const words = [];
-  for (const ch of chunks) {
-    const text = String(ch.text || '').trim();
-    if (!text) continue;
-    const ts = ch.timestamp || [];
-    const start = typeof ts[0] === 'number' ? ts[0] : null;
-    const end = typeof ts[1] === 'number' ? ts[1] : null;
-    if (start == null) continue;
-    words.push({
-      text: text,
-      start: Math.round(offsetMs + start * 1000),
-      end: Math.round(offsetMs + (end == null ? start + 0.24 : end) * 1000)
-    });
-  }
-  return words;
+  return parakeetPromise;
 }
 
-async function pump() {
-  if (busy) return;
-  const need = WINDOW_SECONDS * SAMPLE_RATE;
-  if (buffer.length < need) return;
-  busy = true;
-  try {
-    const pipe = await getPipeline();
-    const slice = buffer.subarray(0, need);
-    const offset = bufferStartMs;
-    buffer = buffer.slice(need);
-    bufferStartMs += WINDOW_SECONDS * 1000;
-    const words = await transcribeWindow(pipe, slice, offset);
-    if (words.length) post({ type: 'wp:whisper-words', words: words, offsetMs: offset });
-    heardMs = offset + WINDOW_SECONDS * 1000;
-    post({ type: 'wp:whisper-progress', heardMs: heardMs, bufferedMs: Math.round(buffer.length / SAMPLE_RATE * 1000) });
-  } catch (e) {
-    post({ type: 'wp:whisper-error', error: String(e && e.message || e) });
-  } finally {
-    busy = false;
-    if (buffer.length >= need) setTimeout(pump, 0);
-  }
+function loadMoonshine() {
+  if (moonshinePromise) return moonshinePromise;
+  moonshinePromise = pipeline('automatic-speech-recognition', MOONSHINE_MODEL, {
+    dtype: 'q8',
+    progress_callback: function (p) {
+      if (p && p.status === 'progress' && p.total) {
+        post({ type: 'wp:whisper-progress', file: p.file, pct: Math.round((p.loaded / p.total) * 100) });
+      }
+    }
+  }).then(function (pipe) {
+    moonshinePipe = pipe;
+    if (!parakeetModel) {
+      engineName = 'moonshine';
+      backendName = 'moonshine-tiny';
+      post({ type: 'wp:whisper-ready', backend: 'moonshine tiny (fallback)' });
+    }
+    return pipe;
+  }).catch(function (err) {
+    moonshinePromise = null;
+    post({ type: 'wp:whisper-error', error: 'moonshine: ' + String(err && err.message || err) });
+    throw err;
+  });
+  return moonshinePromise;
 }
 
-/** Flush whatever is left (used when the video ends or the tab closes). */
-async function flush() {
-  if (busy || buffer.length < SAMPLE_RATE * 1.5) return;
-  busy = true;
-  try {
-    const pipe = await getPipeline();
-    const slice = buffer;
-    const offset = bufferStartMs;
-    buffer = new Float32Array(0);
-    bufferStartMs += Math.round(slice.length / SAMPLE_RATE * 1000);
-    const words = await transcribeWindow(pipe, slice, offset);
-    if (words.length) post({ type: 'wp:whisper-words', words: words, offsetMs: offset });
-  } catch (e) {
-    post({ type: 'wp:whisper-error', error: String(e && e.message || e) });
-  } finally {
-    busy = false;
-  }
-}
-
-
-/** Decode one recorded WebM/Opus chunk to 16 kHz mono and transcribe it. */
-async function handleBlob(msg) {
-  const bin = atob(msg.b64 || '');
+/** Decode one recorded WebM/Opus chunk to 16 kHz mono. */
+async function decodeChunk(b64) {
+  const bin = atob(b64 || '');
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const blob = new Blob([bytes], { type: 'audio/webm' });
-
-  // OfflineAudioContext is not subject to autoplay policy, which is what kept a plain AudioContext
-  // suspended (and silent) in a background tab.
+  // OfflineAudioContext is not subject to autoplay policy, which keeps a background tab working.
   const probe = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   const decoded = await probe.decodeAudioData(await blob.arrayBuffer());
   const durMs = Math.round(decoded.duration * 1000);
-  const offsetMs = Math.max(0, (msg.atMs || durMs) - durMs);
-
-  // average the channels down to mono
   let pcm;
   if (decoded.numberOfChannels === 1) {
     pcm = decoded.getChannelData(0).slice(0);
@@ -162,70 +128,151 @@ async function handleBlob(msg) {
     }
     for (let i = 0; i < n; i++) pcm[i] /= decoded.numberOfChannels;
   }
+  return { pcm: pcm, durMs: durMs };
+}
+
+/** Both engines report words as {text, timestamp:[startS, endS]}; make them cue-shaped. */
+function normWords(words, offsetMs) {
+  const out = [];
+  for (const w of words || []) {
+    const text = String((w && w.text) || '').trim();
+    if (!text) continue;
+    const ts = w.timestamp || w.timestamps || [];
+    let start = typeof ts[0] === 'number' ? ts[0] : null;
+    let end = typeof ts[1] === 'number' ? ts[1] : null;
+    // parakeet.js reports seconds as start_time/end_time; transformers.js uses timestamp: [s, e]
+    if (start == null && typeof w.start_time === 'number') start = w.start_time;
+    if (end == null && typeof w.end_time === 'number') end = w.end_time;
+    if (start == null && typeof w.start === 'number') start = w.start;
+    if (end == null && typeof w.end === 'number') end = w.end;
+    if (start == null) continue;
+    out.push({
+      text: text,
+      start: Math.round(offsetMs + start * 1000),
+      end: Math.round(offsetMs + (end == null ? start + 0.24 : end) * 1000)
+    });
+  }
+  return out;
+}
+
+async function handleBlob(msg) {
+  const { pcm, durMs } = await decodeChunk(msg.b64);
+  // atMs is the video time when this segment STARTED recording, so that is where the words begin;
+  // subtracting the duration shifted every cue one segment earlier and nothing lined up on screen.
+  const offsetMs = Math.max(0, typeof msg.atMs === 'number' ? msg.atMs : heardMs);
 
   let sum = 0;
   for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
   lastRms = Math.sqrt(sum / Math.max(1, pcm.length));
   batches++;
-  post({ type: 'wp:whisper-progress', rms: Math.round(lastRms * 10000) / 10000, chunkMs: durMs });
+  if (lastRms < 0.0008) return;            // silence: nothing to transcribe
 
-  if (lastRms < 0.0008) return;          // silence: nothing to transcribe
+  let words = [];
+  const t1 = performance.now();
 
-  const pipe = await getPipeline();
-  const words = await transcribeWindow(pipe, pcm, offsetMs);
+  if (parakeetModel) {
+    // Streaming first: it carries decoder state between segments so words split across a segment
+    // boundary are still joined. transcribe() takes over if the streaming helper returns nothing,
+    // and either way there is a single-cue fallback so text is never dropped.
+    let got = null;
+    if (streamer) {
+      try {
+        const res = await streamer.processChunk(pcm);
+        const chunkWords = (res && res.chunkWords && res.chunkWords.length) ? res.chunkWords : (res && res.words);
+        got = normWords(chunkWords, offsetMs);
+      } catch (e) {
+        got = null;
+      }
+    }
+    if (!got || !got.length) {
+      const res = await parakeetModel.transcribe(pcm, SAMPLE_RATE, { returnTimestamps: true });
+      got = normWords(res && res.words, offsetMs);
+      if (!got.length && res && res.utterance_text) {
+        got = [{ text: String(res.utterance_text).trim(), start: offsetMs, end: offsetMs + durMs }];
+      }
+    }
+    words = got;
+    engineName = 'parakeet';
+    backendName = 'parakeet/webgpu';
+  } else {
+    // Parakeet is still downloading: Moonshine keeps the words coming in the meantime.
+    const pipe = moonshinePipe || await loadMoonshine();
+    const out = await pipe(pcm, { chunk_length_s: 20, stride_length_s: 3, return_timestamps: 'word' });
+    words = normWords(out && out.chunks, offsetMs);
+    engineName = 'moonshine';
+    backendName = 'moonshine-tiny';
+  }
+
+  const costMs = Math.round(performance.now() - t1);
   heardMs = offsetMs + durMs;
-  if (words.length) post({ type: 'wp:whisper-words', words: words, offsetMs: offsetMs });
-  post({ type: 'wp:whisper-progress', heardMs: heardMs });
+  if (words.length) {
+    for (const w of words) pending.push(w);
+    if (pending.length > 4000) pending.splice(0, pending.length - 4000);
+    post({ type: 'wp:whisper-words', words: words, offsetMs: offsetMs, engine: engineName });
+  }
+  post({
+    type: 'wp:whisper-progress',
+    wordCount: words.length,
+    sample: words.slice(0, 6).map(function (w) { return w.text; }).join(' ').slice(0, 90),
+    heardMs: heardMs,
+    costMs: costMs,
+    engine: engineName,
+    backend: backendName,
+    realtimeFactor: durMs ? Math.round((durMs / Math.max(1, costMs)) * 100) / 100 : 0
+  });
 }
 
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   if (!msg || msg.source !== 'wp-content') return;
 
+  if (msg.type === 'wp:whisper-drain') {
+    // the tab asks for what has been transcribed since it last asked; the push path is unreliable
+    const out = pending.slice();
+    pending.length = 0;
+    respond({ ok: true, words: out, engine: engineName, backend: backendName, heardMs: heardMs });
+    return true;
+  }
+
   if (msg.type === 'wp:whisper-status') {
     respond({
-      ready: !!asrPromise,
+      engine: engineName || 'none',
+      parakeetReady: !!parakeetModel,
+      moonshineReady: !!moonshinePipe,
       busy: busy,
-      bufferedMs: Math.round(buffer.length / SAMPLE_RATE * 1000),
-      heardMs: heardMs,
       batches: batches,
-      rms: Math.round(lastRms * 10000) / 10000
+      rms: Math.round(lastRms * 10000) / 10000,
+      heardMs: heardMs
     });
     return true;
   }
 
   if (msg.type === 'wp:whisper-load') {
-    getPipeline().then(function () { respond({ ok: true }); }, function (e) { respond({ ok: false, error: String(e) }); });
+    loadMoonshine().then(function () { respond({ ok: true, engine: engineName }); },
+      function () { respond({ ok: false }); });
+    loadParakeet().catch(function () { /* surfaced through wp:whisper-error */ });
     return true;
   }
 
   if (msg.type === 'wp:whisper-blob') {
-    handleBlob(msg).then(function () { respond({ ok: true }); }, function (e) {
-      post({ type: 'wp:whisper-error', error: String(e && e.message || e) });
-      respond({ ok: false });
-    });
-    return true;
-  }
-
-  if (msg.type === 'wp:whisper-audio') {
-    const pcm = new Float32Array(msg.pcm);
-    let sum = 0;
-    for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
-    lastRms = Math.sqrt(sum / Math.max(1, pcm.length));
-    batches++;
-    appendPcm(pcm);
-    pump();
-    respond({ ok: true });
+    if (busy) { respond({ ok: false, busy: true }); return true; }
+    busy = true;
+    handleBlob(msg).then(function () { busy = false; respond({ ok: true }); },
+      function (e) {
+        busy = false;
+        post({ type: 'wp:whisper-error', error: String(e && e.message || e) });
+        respond({ ok: false });
+      });
     return true;
   }
 
   if (msg.type === 'wp:whisper-flush') {
-    flush().then(function () { respond({ ok: true }); });
+    if (streamer) { try { streamer.finalize(); } catch (e) { /* ignore */ } }
+    respond({ ok: true });
     return true;
   }
 
   if (msg.type === 'wp:whisper-reset') {
-    buffer = new Float32Array(0);
-    bufferStartMs = 0;
+    if (streamer) { try { streamer.reset(); } catch (e) { /* ignore */ } }
     heardMs = 0;
     respond({ ok: true });
     return true;

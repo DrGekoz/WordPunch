@@ -40,12 +40,14 @@ async function pullStyle() {
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   if (msg && msg.source === 'wp-offscreen') {
     // progress/errors to the popup, words to the tab that is being transcribed
-    if (msg.type === 'wp:whisper-words') {
+    if (msg.type === 'wp:whisper-words' || msg.type === 'wp:whisper-progress' || msg.type === 'wp:whisper-ready') {
       const to = whisperTabId;
       if (to != null) {
         chrome.tabs.sendMessage(to, msg, function () { void chrome.runtime.lastError; });
       }
-    } else {
+      if (msg.type === 'wp:whisper-words') return false;
+    }
+    if (msg.type !== 'wp:whisper-words') {
       chrome.runtime.sendMessage(msg, function () { void chrome.runtime.lastError; });
     }
     return false;

@@ -439,6 +439,8 @@
       p + '.wp-visible{opacity:1}',
       p + ' .wp-block{display:inline-block;max-width:100%}',
       p + ' .wp-line{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:break-word;margin:0.08em 0}',
+      '#wordpunch-chip{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:5px 11px;border-radius:999px;background:rgba(0,0,0,.72);color:#ffd77a;font:600 12px/1.3 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none;white-space:nowrap}',
+      '#wordpunch-chip[hidden]{display:none}',
       p + ' .wp-line.wp-idle{opacity:calc(0.55 * var(--wp-idle, 1));filter:saturate(.75)}',
       p + ' .wp-w{display:inline-block;transition:color var(--wp-anim) ease,transform var(--wp-anim) cubic-bezier(.2,.8,.2,1),opacity var(--wp-anim) linear,text-shadow var(--wp-anim) ease;transform-origin:50% 80%}',
       p + ' .wp-tag{font-style:italic;opacity:.82;letter-spacing:.2px}',

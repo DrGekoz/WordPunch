@@ -578,6 +578,7 @@
 
   function stopLocal() {
     LOCAL.on = false;
+    if (LOCAL.poll) { clearInterval(LOCAL.poll); LOCAL.poll = null; }
     if (LOCAL.segTimer) { clearTimeout(LOCAL.segTimer); LOCAL.segTimer = null; }
     if (LOCAL.rec) {
       try { LOCAL.rec.onstop = null; LOCAL.rec.stop(); } catch (e) { /* ignore */ }
@@ -598,7 +599,31 @@
     LOCAL.stream = LOCAL.ctx = LOCAL.proc = LOCAL.gain = null;
   }
 
+  function localChip(text) {
+    let chip = document.getElementById('wordpunch-chip');
+    if (!chip) {
+      const root = document.getElementById('wordpunch-root');
+      if (!root) return;
+      chip = document.createElement('div');
+      chip.id = 'wordpunch-chip';
+      root.appendChild(chip);
+    }
+    chip.hidden = !text;
+    chip.textContent = text || '';
+  }
+
+  function breadcrumb() {
+    try {
+      const d = document.documentElement.dataset;
+      d.wpStage = state.stage || '';
+      d.wpActive = String(!!state.active);
+      d.wpWords = String(LOCAL.words.length);
+      d.wpCues = String((state.rawCues || []).length);
+    } catch (e) { /* ignore */ }
+  }
+
   function rebuildFromLocalWords() {
+    breadcrumb();
     if (!LOCAL.words.length) return;
     const cues = C.groupCues(LOCAL.words.slice().sort(function (a, b) { return a.start - b.start; }));
     if (!cues.length) return;
@@ -609,6 +634,7 @@
     state.stage = 'ready';
     state.active = true;
     if (!state.raf) tick();
+    localChip('');
   }
 
   async function startLocal(video) {
@@ -670,6 +696,20 @@
     LOCAL.onPause = function () { LOCAL.wantSeg = true; };
     video.addEventListener('play', LOCAL.onPlay);
     video.addEventListener('pause', LOCAL.onPause);
+
+    // Pull the transcript instead of waiting for a push: extensions only receive pushed messages in
+    // the tab they were resolved for, which is fragile across background restarts. Polling is simple
+    // and always lands in the tab that is actually playing.
+    if (LOCAL.poll) clearInterval(LOCAL.poll);
+    LOCAL.poll = setInterval(function () {
+      if (!LOCAL.on) return;
+      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-drain' }, function (res) {
+        void chrome.runtime.lastError;
+        if (!res || !res.words || !res.words.length) return;
+        LOCAL.words = LOCAL.words.concat(res.words);
+        rebuildFromLocalWords();
+      });
+    }, 700);
 
     state.stage = 'local-loading';
     chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-load' }, function (res) {
@@ -963,6 +1003,12 @@
 
   chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
     if (!msg) return;
+    if (msg.type && msg.type.indexOf('wp:whisper') === 0) {
+      try {
+        document.documentElement.dataset.wpMsg = msg.type + ':' + ((msg.words || []).length);
+        breadcrumb();
+      } catch (e) { /* ignore */ }
+    }
     if (msg.type === 'wp:status') {
       respond({
         kind: pageKind(),
@@ -978,6 +1024,19 @@
         videoId: state.videoId,
         title: (document.querySelector('h1.ytd-watch-metadata yt-formatted-string') || {}).textContent || document.title
       });
+      return true;
+    }
+    if (msg.type === 'wp:whisper-progress') {
+      if (msg.pct != null) localChip('Local captions \u00b7 downloading model ' + msg.pct + '%');
+      else if (msg.costMs) localChip('Local captions \u00b7 ' + (msg.backend || '') + ' \u00b7 ' + msg.costMs + ' ms');
+      else if (msg.heardMs != null && !state.rawCues.length) localChip('Local captions \u00b7 transcribing\u2026');
+      respond({ ok: true });
+      return true;
+    }
+    if (msg.type === 'wp:whisper-ready') {
+      localChip('Local captions \u00b7 ' + (msg.backend || 'ready'));
+      setTimeout(function () { if (!state.rawCues.length) localChip('Local captions \u00b7 listening\u2026'); }, 1500);
+      respond({ ok: true });
       return true;
     }
     if (msg.type === 'wp:whisper-words' && msg.words) {
