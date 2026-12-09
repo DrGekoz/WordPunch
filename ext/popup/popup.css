@@ -309,3 +309,30 @@ h1 {
 }
 .foot a { color: var(--accent); text-decoration: none; }
 .foot a:hover { text-decoration: underline; }
+
+.support {
+  margin-top: 10px;
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  text-decoration: none;
+  border: 1px solid rgba(255, 212, 0, .32);
+  background: linear-gradient(180deg, rgba(255, 212, 0, .12), rgba(255, 122, 69, .06));
+  color: #ffe7a3;
+  font-size: 11.5px;
+  letter-spacing: .2px;
+  transition: border-color .15s, background .15s, transform .08s;
+}
+.support:hover {
+  border-color: rgba(255, 212, 0, .7);
+  background: linear-gradient(180deg, rgba(255, 212, 0, .2), rgba(255, 122, 69, .1));
+  transform: translateY(-1px);
+}
+.support:active { transform: translateY(0); }
+.support .cup { font-size: 13px; line-height: 1; }
+.support .ver {
+  margin-left: auto;
+  opacity: .55;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+}

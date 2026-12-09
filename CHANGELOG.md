@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Buy me a coffee link pinned to the bottom of the popup and the localhost editor, showing the
+  extension version from the manifest.
+
 ## 1.0.3
 
 - **Fixed: real speech could be swallowed.** A lone `(` or `[` in an auto-generated track started a

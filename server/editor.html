@@ -71,6 +71,12 @@
   .fonts div:hover{background:rgba(255,212,0,.07)}
   .fonts div.on{background:rgba(255,212,0,.13);color:var(--accent)}
   .fonts span{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .support{margin:14px 0 4px;display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:12px;
+    text-decoration:none;border:1px solid rgba(255,212,0,.32);
+    background:linear-gradient(180deg,rgba(255,212,0,.12),rgba(255,122,69,.06));
+    color:#ffe7a3;font-size:12px;letter-spacing:.2px}
+  .support:hover{border-color:rgba(255,212,0,.7);background:linear-gradient(180deg,rgba(255,212,0,.2),rgba(255,122,69,.1))}
+  .support .ver{margin-left:auto;opacity:.55;font-size:11px}
   .chk{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:6px}
   .chk input{accent-color:var(--accent)}
   .chip{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;margin-top:8px;
@@ -394,5 +400,8 @@ async function boot(){
 }
 boot();
 </script>
+<a class="support" href="https://www.buymeacoffee.com/drgekoz" target="_blank" rel="noreferrer">
+  <span class="cup">☕</span><span>Buy me a coffee</span><span class="ver">WordPunch</span>
+</a>
 </body>
 </html>

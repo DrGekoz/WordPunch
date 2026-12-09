@@ -66,9 +66,15 @@
     $('saveState').textContent = 'Saving…';
   }
 
+  function paintVersion() {
+    const tag = $('verTag');
+    try { tag.textContent = 'v' + chrome.runtime.getManifest().version; } catch (e) { /* ignore */ }
+  }
+
   function setStyle(patch, immediate) {
     state.style = Object.assign({}, state.style, patch);
-    renderControls();
+    paintVersion();
+  renderControls();
     renderPreview();
     save(immediate);
   }

@@ -57,3 +57,7 @@ tools/              icon generator
 ```
 node tests/run_tests.mjs
 ```
+
+---
+
+If WordPunch saves you time: [buy me a coffee](https://www.buymeacoffee.com/drgekoz).
