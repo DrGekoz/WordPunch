@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.8
+
+- **Every animation style now highlights the spoken word** in the accent colour: pop, slide, bounce and
+  typewriter keep their own motion and gain the karaoke highlight on top. Karaoke keeps its extra scale
+  lift; the other styles keep a clean transform so their motion is not fought by the highlight.
+- **Font filters.** A funnel button sits between the search box and the favourite star, opening filters
+  for style (Sans Serif / Serif / Display / Handwriting / Monospace), weight (Light / Regular / Medium /
+  Bold, multi-select), favourites-only, and sort (Popular / A-Z / Most weights). The button carries a
+  badge with the active filter count, Clear resets everything, and the choice is remembered between
+  sessions. Same panel in the localhost editor.
+
 ## 1.0.6
 
 - **Timing is now derived from the animation itself.** Entrance animations (pop / slide / bounce) lead

@@ -79,6 +79,30 @@
   .support .ver{margin-left:auto;opacity:.55;font-size:11px}
   .chk{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:6px}
   .chk input{accent-color:var(--accent)}
+  .font-bar{display:flex;gap:6px;align-items:center}
+  .font-bar input{flex:1}
+  .funnel{position:relative;width:30px;height:30px;flex:none;display:grid;place-items:center;
+    border-radius:9px;cursor:pointer;background:#10141c;border:1px solid var(--line);
+    color:#8b95a8;font-size:12px}
+  .funnel:hover{color:var(--accent);border-color:rgba(255,212,0,.5)}
+  .funnel[aria-expanded="true"]{color:var(--accent);border-color:rgba(255,212,0,.6);background:rgba(255,212,0,.1)}
+  .funnel-count{position:absolute;top:-5px;right:-5px;min-width:15px;height:15px;border-radius:999px;
+    display:grid;place-items:center;font-size:9px;font-style:normal;font-weight:700;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));color:#14181f}
+  .filters{display:flex;flex-direction:column;gap:7px;margin:7px 0 9px;padding:9px;
+    border:1px solid var(--line);border-radius:11px;background:#141822}
+  .filters[hidden]{display:none}
+  .filter-row{display:flex;align-items:baseline;gap:8px}
+  .filter-label{flex:none;width:44px;font-size:9.5px;letter-spacing:.6px;text-transform:uppercase;color:#8b95a8}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chip{font:inherit;font-size:10.5px;padding:3px 8px;border-radius:999px;cursor:pointer;
+    color:#8b95a8;background:#10141c;border:1px solid var(--line)}
+  .chip:hover{color:#e9eef7;border-color:rgba(255,255,255,.22)}
+  .chip.on{color:#14181f;background:linear-gradient(135deg,var(--accent),var(--accent2));
+    border-color:transparent;font-weight:600}
+  .filter-foot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:7px}
+  .filter-foot .resync-btn{margin-right:0}
+  .filter-foot .muted{margin-left:auto;font-size:10px;color:#8b95a8}
   .sync-line{display:flex;align-items:center;gap:6px;margin-top:5px}
   .step-btn,.resync-btn{border-radius:8px;cursor:pointer;font:inherit;
     background:#10141c;border:1px solid var(--line);color:var(--muted);padding:5px 8px;font-size:10px}
@@ -139,7 +163,20 @@
 
     <div class="grp">
       <div class="lbl">Font <b id="fontName">Montserrat</b></div>
-      <input type="search" id="fontSearch" placeholder="Search 1,800+ fonts…" />
+      <div class="font-bar">
+        <input type="search" id="fontSearch" placeholder="Search 1,800+ fonts…" />
+        <button id="filterToggle" class="funnel" title="Filter fonts" aria-expanded="false">
+          <span>&#9776;</span><i id="filterCount" class="funnel-count" hidden></i>
+        </button>
+      </div>
+
+      <div class="filters" id="filterPanel" hidden>
+        <div class="filter-row"><span class="filter-label">Style</span><div class="chips" id="catChips"></div></div>
+        <div class="filter-row"><span class="filter-label">Weight</span><div class="chips" id="weightChips"></div></div>
+        <div class="filter-row"><span class="filter-label">Sort</span><div class="chips" id="sortChips"></div></div>
+        <div class="filter-foot"><button id="filterClear" class="resync-btn">Clear</button><span id="filterSummary" class="muted"></span></div>
+      </div>
+
       <div class="fonts" id="fonts"></div>
     </div>
 
@@ -297,7 +334,7 @@ function drawPreview(at){
       let name='wp-w';
       if(row.active){
         if(reveal && i>idx) name+=' hid';
-        if(i===idx && anim==='karaoke') name+=' cur';
+        if(i===idx) name+=' cur';
         if(anim==='typewriter' && i===idx) name+=' caret';
         if(i===idx && anim==='pop') name+=' a-pop';
         if(i===idx && anim==='slide') name+=' a-slide';
@@ -399,11 +436,60 @@ function save(now){
   if(now) run(); else saveTimer=setTimeout(run,250);
 }
 
+const WEIGHT_BUCKETS = [
+  {id:'light',label:'Light',min:100,max:300},
+  {id:'regular',label:'Regular',min:400,max:400},
+  {id:'medium',label:'Medium',min:500,max:600},
+  {id:'bold',label:'Bold',min:700,max:900}
+];
+const SORTS = [{id:'popular',label:'Popular'},{id:'az',label:'A-Z'},{id:'weights',label:'Most weights'}];
+let filters = {cat:'all', weights:[], sort:'popular'};
+try { filters = Object.assign(filters, JSON.parse(localStorage.getItem('wpFilters')||'{}')); } catch(e) {}
+
+function saveFilters(){ try{ localStorage.setItem('wpFilters', JSON.stringify(filters)); }catch(e){} }
+function activeFilterCount(){
+  return (filters.cat!=='all'?1:0) + filters.weights.length + (filters.sort!=='popular'?1:0);
+}
+function chipBtn(label,on,fn){
+  const b=document.createElement('button');
+  b.type='button'; b.className='chip'+(on?' on':''); b.textContent=label;
+  b.onclick=fn; return b;
+}
+function paintFilters(){
+  const cats=['all'].concat([...new Set(fonts.map(f=>f.c).filter(Boolean))].sort());
+  const catBox=$('catChips'); catBox.innerHTML='';
+  cats.forEach(c=>catBox.appendChild(chipBtn(c==='all'?'Any':c, filters.cat===c, ()=>{filters.cat=c; saveFilters(); paintFilters(); renderFonts();})));
+  const wBox=$('weightChips'); wBox.innerHTML='';
+  wBox.appendChild(chipBtn('Any', filters.weights.length===0, ()=>{filters.weights=[]; saveFilters(); paintFilters(); renderFonts();}));
+  WEIGHT_BUCKETS.forEach(b=>{
+    const on=filters.weights.includes(b.id);
+    wBox.appendChild(chipBtn(b.label,on,()=>{
+      filters.weights = on ? filters.weights.filter(x=>x!==b.id) : [...filters.weights, b.id];
+      saveFilters(); paintFilters(); renderFonts();
+    }));
+  });
+  const sBox=$('sortChips'); sBox.innerHTML='';
+  SORTS.forEach(o=>sBox.appendChild(chipBtn(o.label, filters.sort===o.id, ()=>{filters.sort=o.id; saveFilters(); paintFilters(); renderFonts();})));
+  const n=activeFilterCount();
+  $('filterCount').textContent = n?String(n):'';
+  $('filterCount').hidden = !n;
+  $('filterSummary').textContent = n? n+' filter'+(n===1?'':'s')+' active' : 'no filters';
+}
+
 function renderFonts(){
   const q = $('fontSearch').value.trim().toLowerCase();
   const list = $('fonts');
   list.innerHTML='';
-  const rows = fonts.filter(f=>!q||f.f.toLowerCase().includes(q)).slice(0,120);
+  const buckets = WEIGHT_BUCKETS.filter(b=>filters.weights.includes(b.id));
+  const weightOk = f => !buckets.length || (f.w||[]).some(w=>buckets.some(b=>w>=b.min&&w<=b.max));
+  let pool = fonts.filter(f=>{
+    if(q && !f.f.toLowerCase().includes(q)) return false;
+    if(filters.cat!=='all' && f.c!==filters.cat) return false;
+    return weightOk(f);
+  });
+  if(filters.sort==='az') pool.sort((a,b)=>a.f.localeCompare(b.f));
+  else if(filters.sort==='weights') pool.sort((a,b)=>(b.w||[]).length-(a.w||[]).length);
+  const rows = pool.slice(0,120);
   if(!rows.length){ list.innerHTML='<div style="padding:12px;text-align:center;color:#8b95a8">no match</div>'; return; }
   rows.forEach(f=>{
     const row=document.createElement('div');
@@ -456,6 +542,24 @@ async function boot(){
   $('resync').onclick = () => resyncSync();
 
   $('fontSearch').oninput = renderFonts;
+  $('filterToggle').onclick = (e) => {
+    e.stopPropagation();
+    const panel = $('filterPanel');
+    panel.hidden = !panel.hidden;
+    $('filterToggle').setAttribute('aria-expanded', String(!panel.hidden));
+  };
+  $('filterClear').onclick = () => {
+    filters = {cat:'all', weights:[], sort:'popular'};
+    saveFilters(); paintFilters(); renderFonts();
+  };
+  document.addEventListener('click', (e) => {
+    const panel = $('filterPanel');
+    if (panel.hidden) return;
+    if (panel.contains(e.target) || $('filterToggle').contains(e.target)) return;
+    panel.hidden = true;
+    $('filterToggle').setAttribute('aria-expanded','false');
+  });
+  paintFilters();
   $('animation').onchange = e=>{ style.animation=e.target.value; renderPreview(); save(); };
   [['fontSize','fontSize'],['fontWeight','fontWeight'],['outlineWidth','outlineWidth'],
    ['positionBottom','positionBottom'],['animMs','animMs'],['linesShown','linesShown']].forEach(([id,key])=>{

@@ -62,8 +62,31 @@
     </div>
     <div class="font-search">
       <input type="search" id="fontSearch" placeholder="Search 1,800+ Google fonts…" autocomplete="off" />
+      <button id="filterToggle" class="funnel" title="Filter fonts" aria-expanded="false">
+        <span class="funnel-glyph">&#9776;</span><span class="funnel-count" id="filterCount"></span>
+      </button>
       <button id="favToggle" class="star" title="Favourite this font">☆</button>
     </div>
+
+    <div class="filters" id="filterPanel" hidden>
+      <div class="filter-row">
+        <span class="filter-label">Style</span>
+        <div class="chips" id="catChips"></div>
+      </div>
+      <div class="filter-row">
+        <span class="filter-label">Weight</span>
+        <div class="chips" id="weightChips"></div>
+      </div>
+      <div class="filter-row">
+        <span class="filter-label">Sort</span>
+        <div class="chips" id="sortChips"></div>
+      </div>
+      <div class="filter-foot">
+        <button id="filterClear" class="mini-btn">Clear</button>
+        <span id="filterSummary" class="muted"></span>
+      </div>
+    </div>
+
     <div class="font-list" id="fontList"></div>
   </section>
 

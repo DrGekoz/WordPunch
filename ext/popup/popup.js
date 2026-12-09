@@ -3,6 +3,20 @@
   const D = globalThis.WordPunchDefaults;
   const STYLE_KEY = 'wpStyle';
   const FAV_KEY = 'wpFavs';
+  const FILTER_KEY = 'wpFilters';
+
+  const WEIGHT_BUCKETS = [
+    { id: 'light', label: 'Light', min: 100, max: 300 },
+    { id: 'regular', label: 'Regular', min: 400, max: 400 },
+    { id: 'medium', label: 'Medium', min: 500, max: 600 },
+    { id: 'bold', label: 'Bold', min: 700, max: 900 }
+  ];
+
+  const SORTS = [
+    { id: 'popular', label: 'Popular' },
+    { id: 'az', label: 'A-Z' },
+    { id: 'weights', label: 'Most weights' }
+  ];
 
   const state = {
     style: D.withDefaults(null),
@@ -14,6 +28,7 @@
     previewWord: -1,
     previewStep: 0,
     previewLine: 0,
+    filters: { cat: 'all', weights: [], sort: 'popular', favOnly: false },
     fontListFor: '',
     langSignature: ''
   };
@@ -207,20 +222,38 @@
     const list = $('fontList');
     const q = $('fontSearch').value.trim().toLowerCase();
     const favSet = new Set(state.favs);
+    const flt = state.filters;
+    const buckets = WEIGHT_BUCKETS.filter(function (b) { return flt.weights.indexOf(b.id) !== -1; });
+
+    function weightOk(f) {
+      if (!buckets.length) return true;
+      const ws = f.w || [];
+      return buckets.some(function (b) {
+        return ws.some(function (w) { return w >= b.min && w <= b.max; });
+      });
+    }
+
     const rows = (state.fonts || [])
-      .filter(function (f) { return !q || f.f.toLowerCase().indexOf(q) !== -1; })
+      .filter(function (f) {
+        if (q && f.f.toLowerCase().indexOf(q) === -1) return false;
+        if (flt.cat !== 'all' && f.c !== flt.cat) return false;
+        if (flt.favOnly && !favSet.has(f.f)) return false;
+        return weightOk(f);
+      })
       .sort(function (a, b) {
         const fa = favSet.has(a.f) ? 0 : 1, fb = favSet.has(b.f) ? 0 : 1;
         if (fa !== fb) return fa - fb;
+        if (flt.sort === 'az') return a.f.localeCompare(b.f);
+        if (flt.sort === 'weights') return (b.w || []).length - (a.w || []).length;
         return a.p - b.p;
       })
-      .slice(0, 80);
+      .slice(0, 120);
 
     list.innerHTML = '';
     if (!rows.length) {
       const empty = document.createElement('div');
       empty.className = 'font-empty';
-      empty.textContent = 'No font matches "' + q + '"';
+      empty.textContent = 'No font matches the search and filters';
       list.appendChild(empty);
       return;
     }
@@ -245,6 +278,77 @@
       row.addEventListener('dblclick', function () { toggleFav(f.f); });
       list.appendChild(row);
     });
+  }
+
+  function saveFilters() {
+    const obj = {};
+    obj[FILTER_KEY] = state.filters;
+    chrome.storage.local.set(obj);
+  }
+
+  function activeFilterCount() {
+    const f = state.filters;
+    return (f.cat !== 'all' ? 1 : 0) + f.weights.length + (f.favOnly ? 1 : 0) + (f.sort !== 'popular' ? 1 : 0);
+  }
+
+  function chipEl(label, on, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (on ? ' on' : '');
+    b.textContent = label;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function paintFilters() {
+    const cats = ['all'].concat(
+      (state.fonts || []).map(function (f) { return f.c; })
+        .filter(function (c, i, a) { return c && a.indexOf(c) === i; })
+        .sort()
+    );
+
+    const catBox = $('catChips');
+    catBox.innerHTML = '';
+    cats.forEach(function (c) {
+      catBox.appendChild(chipEl(c === 'all' ? 'Any' : c, state.filters.cat === c, function () {
+        state.filters.cat = c;
+        saveFilters(); paintFilters(); renderFontList();
+      }));
+    });
+
+    const wBox = $('weightChips');
+    wBox.innerHTML = '';
+    wBox.appendChild(chipEl('Any', state.filters.weights.length === 0, function () {
+      state.filters.weights = [];
+      saveFilters(); paintFilters(); renderFontList();
+    }));
+    WEIGHT_BUCKETS.forEach(function (b) {
+      const on = state.filters.weights.indexOf(b.id) !== -1;
+      wBox.appendChild(chipEl(b.label, on, function () {
+        const i = state.filters.weights.indexOf(b.id);
+        if (i === -1) state.filters.weights.push(b.id);
+        else state.filters.weights.splice(i, 1);
+        saveFilters(); paintFilters(); renderFontList();
+      }));
+    });
+    wBox.appendChild(chipEl('Favourites only', state.filters.favOnly, function () {
+      state.filters.favOnly = !state.filters.favOnly;
+      saveFilters(); paintFilters(); renderFontList();
+    }));
+
+    const sBox = $('sortChips');
+    sBox.innerHTML = '';
+    SORTS.forEach(function (o) {
+      sBox.appendChild(chipEl(o.label, state.filters.sort === o.id, function () {
+        state.filters.sort = o.id;
+        saveFilters(); paintFilters(); renderFontList();
+      }));
+    });
+
+    const n = activeFilterCount();
+    $('filterCount').textContent = n ? String(n) : '';
+    $('filterCount').hidden = !n;
+    $('filterSummary').textContent = n ? n + ' filter' + (n === 1 ? '' : 's') + ' active' : 'no filters';
   }
 
   function toggleFav(family) {
@@ -318,7 +422,7 @@
         let name = 'wp-w';
         if (row.active) {
           if (reveal && i > idx) name += ' hid';
-          if (i === idx && anim === 'karaoke') name += ' cur';
+          if (i === idx) name += ' cur';   // every style highlights the live word
           if (i === idx && anim === 'typewriter') name += ' caret';
           if (i === idx && wordAnim) name += wordAnim;
           if (anim === 'typewriter') {
@@ -508,6 +612,25 @@
     });
 
     $('fontSearch').addEventListener('input', function () { renderFontList(); });
+
+    $('filterToggle').addEventListener('click', function (e) {
+      e.stopPropagation();
+      const panel = $('filterPanel');
+      panel.hidden = !panel.hidden;
+      $('filterToggle').setAttribute('aria-expanded', String(!panel.hidden));
+    });
+    $('filterClear').addEventListener('click', function () {
+      state.filters = { cat: 'all', weights: [], sort: 'popular', favOnly: false };
+      saveFilters(); paintFilters(); renderFontList();
+    });
+    document.addEventListener('click', function (e) {
+      const panel = $('filterPanel');
+      if (panel.hidden) return;
+      if (panel.contains(e.target) || $('filterToggle').contains(e.target)) return;
+      panel.hidden = true;
+      $('filterToggle').setAttribute('aria-expanded', 'false');
+    });
+    paintFilters();
     $('favToggle').addEventListener('click', function () { toggleFav(state.style.fontFamily); });
 
     paintVersion();
@@ -549,10 +672,14 @@
     buildAnimations();
     bind();
 
-    chrome.storage.local.get([STYLE_KEY, FAV_KEY], async function (data) {
+    chrome.storage.local.get([STYLE_KEY, FAV_KEY, FILTER_KEY], async function (data) {
       state.style = D.withDefaults(data && data[STYLE_KEY]);
       state.favs = (data && data[FAV_KEY]) || [];
+      if (data && data[FILTER_KEY]) {
+        state.filters = Object.assign({ cat: 'all', weights: [], sort: 'popular', favOnly: false }, data[FILTER_KEY]);
+      }
       await loadFonts().catch(function () { state.fonts = []; });
+      paintFilters();   // categories only exist once the catalogue is loaded
       renderControls();
       renderFontList();
       loadFontForPreview(state.style.fontFamily, state.style.fontWeight).then(renderPreview);

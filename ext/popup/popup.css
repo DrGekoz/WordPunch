@@ -395,3 +395,65 @@ h1 {
 }
 #syncValue { color: var(--text); font-variant-numeric: tabular-nums; }
 #syncHint { opacity: .7; }
+
+/* ---------------------------------------------------------------- font filters */
+.funnel {
+  position: relative;
+  width: 30px; height: 30px; display: grid; place-items: center;
+  border-radius: 9px; cursor: pointer; flex: none;
+  background: linear-gradient(180deg, #1b2130, #151a24);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  transition: color .15s, border-color .15s, background .15s;
+}
+.funnel:hover { color: var(--accent); border-color: rgba(255, 212, 0, .5); }
+.funnel[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: rgba(255, 212, 0, .65);
+  background: rgba(255, 212, 0, .1);
+}
+.funnel-glyph { font-size: 13px; line-height: 1; }
+.funnel-count {
+  position: absolute; top: -5px; right: -5px;
+  min-width: 15px; height: 15px; padding: 0 3px;
+  display: grid; place-items: center;
+  border-radius: 999px; font-size: 9px; font-weight: 700;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #14181f;
+  box-shadow: 0 0 8px rgba(255, 170, 50, .55);
+}
+.filters {
+  display: flex; flex-direction: column; gap: 7px;
+  margin: 7px 0 9px; padding: 9px;
+  border: 1px solid var(--line); border-radius: 11px;
+  background: linear-gradient(180deg, #171c27, #141822);
+}
+.filters[hidden] { display: none; }
+.filter-row { display: flex; align-items: baseline; gap: 8px; }
+.filter-label {
+  flex: none; width: 44px;
+  font-size: 9.5px; letter-spacing: .6px; text-transform: uppercase;
+  color: var(--muted); opacity: .85;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip {
+  font: inherit; font-size: 10.5px;
+  padding: 3px 8px; border-radius: 999px; cursor: pointer;
+  color: var(--muted);
+  background: #10141c;
+  border: 1px solid var(--line);
+  transition: color .12s, border-color .12s, background .12s;
+}
+.chip:hover { color: var(--text); border-color: rgba(255, 255, 255, .22); }
+.chip.on {
+  color: #14181f;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+  font-weight: 600;
+}
+.filter-foot {
+  display: flex; align-items: center; gap: 8px;
+  border-top: 1px solid var(--line); padding-top: 7px;
+}
+.filter-foot .mini-btn { margin-left: 0; }
+.filter-foot .muted { margin-left: auto; font-size: 10px; }

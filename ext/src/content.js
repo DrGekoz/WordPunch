@@ -115,7 +115,8 @@
       '#wordpunch-root .wp-a-pop{animation:wp-pop var(--wp-anim) cubic-bezier(.175,.885,.32,1.275) both}',
       '#wordpunch-root .wp-a-slide{animation:wp-slide var(--wp-anim) ease-out both}',
       '#wordpunch-root .wp-a-bounce{animation:wp-bounce var(--wp-anim) cubic-bezier(.2,1.4,.4,1) both}',
-      '#wordpunch-root .wp-cur{color:var(--wp-accent);transform:scale(1.09) translateY(-2px)}',
+      '#wordpunch-root .wp-cur{color:var(--wp-accent)}',
+      '#wordpunch-root .wp-mode-karaoke .wp-cur{transform:scale(1.09) translateY(-2px)}',
       '#wordpunch-root .wp-hid{opacity:0}',
       '#wordpunch-root .wp-caret::after{content:"\\258F";color:var(--wp-accent);opacity:.9;animation:wp-blink 900ms steps(2,start) infinite}',
       '@keyframes wp-blink{50%{opacity:0}}',
@@ -261,6 +262,8 @@
       const el = state.wordEls[i];
       if (i <= idx) el.classList.remove('wp-hid');
       else if (hide) el.classList.add('wp-hid');
+      // every style highlights the current word with the accent colour; the motion comes on top
+      el.classList.toggle('wp-cur', i === idx);
     }
 
     if (anim === 'typewriter' && idx >= 0) {
@@ -282,14 +285,7 @@
       return;
     }
 
-    if (anim === 'karaoke') {
-      if (wordChanged) {
-        for (let i = 0; i < state.wordEls.length; i++) {
-          state.wordEls[i].classList.toggle('wp-cur', i === idx);
-        }
-      }
-      return;
-    }
+    if (anim === 'karaoke' || anim === 'none') return;
 
     const cls = WORD_ANIM[anim];
     if (cls && wordChanged && idx >= 0 && state.wordEls[idx]) {
