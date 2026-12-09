@@ -19,6 +19,8 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
 - **Auto-saved style** to `chrome.storage.local` and mirrored to `wordpunch-style.json` through a
   local server on `127.0.0.1:8799`, which also serves a live editor page.
 
+Live hot-swap: edits apply to the playing video immediately, from the popup or the localhost editor.
+
 ## Install
 
 1. Run `WordPunch-Server.bat` (or the Start Menu shortcut) to start the local style server.

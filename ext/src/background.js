@@ -39,6 +39,17 @@ async function pullStyle() {
 
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   if (!msg) return;
+  if (msg.type === 'wp:apply') {
+    chrome.tabs.query({ url: 'https://www.youtube.com/*' }, function (tabs) {
+      for (const tab of tabs || []) {
+        chrome.tabs.sendMessage(tab.id, { type: 'wp:apply', style: msg.style }, function () {
+          void chrome.runtime.lastError;
+        });
+      }
+      respond({ ok: true, tabs: (tabs || []).length });
+    });
+    return true;
+  }
   if (msg.type === 'wp:sync-style') {
     postStyle(msg.style).then(function (ok) { respond({ ok: ok }); });
     return true;

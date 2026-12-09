@@ -190,7 +190,7 @@ const SAMPLE = [
 const WORDWISE = { karaoke:1 };
 let style = {...DEFAULTS};
 let fonts = [];
-let saveTimer = 0, cycle = null, step = 0, lineIdx = 0;
+let saveTimer = 0, cycle = null, step = 0, lineIdx = 0, lastKnown = 0;
 const $ = id => document.getElementById(id);
 
 function cssFor(s){
@@ -342,6 +342,7 @@ function save(now){
       const r = await fetch('/style',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({style, updatedAt:Date.now()})});
       const j = await r.json();
+      if (j && j.updatedAt) lastKnown = j.updatedAt;
       $('saveState').textContent = j.ok ? 'saved '+new Date().toLocaleTimeString() : 'save failed';
     }catch(e){ $('saveState').textContent='server offline'; }
   };
@@ -363,10 +364,28 @@ function renderFonts(){
   });
 }
 
+async function pullRemote(){
+  try{
+    const r = await fetch('/style?t='+Date.now(), {cache:'no-store'});
+    if(!r.ok) return;
+    const j = await r.json();
+    if(!j || !j.style || !j.updatedAt) return;
+    if(j.updatedAt <= lastKnown) return;
+    const active = document.activeElement;
+    if(active && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) return;  // never fight a live edit
+    lastKnown = j.updatedAt;
+    style = {...DEFAULTS, ...j.style};
+    loadFont(style.fontFamily, style.fontWeight);
+    syncControls(); renderPreview();
+    $('saveState').textContent = 'picked up '+new Date(j.updatedAt).toLocaleTimeString();
+  }catch(e){}
+}
+
 async function boot(){
   try{
     const [s,f] = await Promise.all([fetch('/style').then(r=>r.json()), fetch('/fonts.json').then(r=>r.json())]);
     style = {...DEFAULTS, ...(s.style||{})};
+    lastKnown = s.updatedAt || 0;
     fonts = f;
     $('serverPill').innerHTML = 'saved file: <b>'+(s.updatedAt?new Date(s.updatedAt).toLocaleString():'new')+'</b>';
   }catch(e){
@@ -396,6 +415,7 @@ async function boot(){
 
   loadFont(style.fontFamily, style.fontWeight);
   syncControls(); renderFonts(); renderPreview();
+  setInterval(pullRemote, 1500);
   setInterval(async()=>{ try{ await fetch('/health'); $('serverPill').innerHTML='saved file: <b>'+new Date().toLocaleTimeString()+'</b>'; }catch(e){ $('serverPill').textContent='server offline'; } }, 15000);
 }
 boot();

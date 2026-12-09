@@ -54,6 +54,9 @@
       obj[STYLE_KEY] = payload;
       obj[FAV_KEY] = state.favs;
       chrome.storage.local.set(obj, function () {
+        chrome.runtime.sendMessage({ type: 'wp:apply', style: payload }, function () {
+          void chrome.runtime.lastError;
+        });
         chrome.runtime.sendMessage({ type: 'wp:sync-style', style: payload }, function () {
           void chrome.runtime.lastError;
           const el = $('saveState');
@@ -72,11 +75,19 @@
   }
 
   function setStyle(patch, immediate) {
-    state.style = Object.assign({}, state.style, patch);
+    state.style = Object.assign({}, state.style, patch, { _updatedAt: Date.now() });
     paintVersion();
-  renderControls();
+    renderControls();
     renderPreview();
     save(immediate);
+    applyToTabs();   // instant: no storage round-trip, no server poll
+  }
+
+  /** Push the current style to every YouTube tab right now. */
+  function applyToTabs() {
+    chrome.runtime.sendMessage({ type: 'wp:apply', style: state.style }, function () {
+      void chrome.runtime.lastError;
+    });
   }
 
   /* ---------------------------------------------------------------- font loading */
@@ -359,49 +370,8 @@
   /* -------------------------------------------------------------------- status */
 
   function paintStatus(st) {
+    // The popup no longer prints video status; the language list still needs the report.
     buildLanguageOptions(st);
-    const dot = $('dot');
-    const text = $('statusText');
-    const meta = $('statusMeta');
-    dot.className = 'dot';
-    if (!state.style.enabled) {
-      dot.classList.add('off');
-      text.textContent = 'Off';
-      meta.textContent = 'Master switch is off · Alt+S turns it back on';
-      return;
-    }
-    if (!st) {
-      meta.textContent = 'Open a YouTube video to see live status';
-      text.textContent = 'No active video';
-      return;
-    }
-    if (st.kind === null) {
-      text.textContent = 'Not a video page';
-      meta.textContent = 'WordPunch runs on videos and Shorts';
-      return;
-    }
-    if (st.stage === 'loading') {
-      dot.classList.add('loading');
-      text.textContent = 'Loading subtitles…';
-      meta.textContent = (st.kind === 'shorts' ? 'Shorts' : 'Video') + ' · reading caption track';
-      return;
-    }
-    if (st.cues > 0) {
-      dot.classList.add('live');
-      text.textContent = (st.wordLevel ? 'Word-level' : 'Cue-level') + ' · ' + st.cues + ' cues';
-      meta.textContent = (st.kind === 'shorts' ? 'Shorts' : 'Video') +
-        (st.track ? ' · ' + st.track : '') +
-        (st.fontReady ? ' · font ready' : ' · font loading');
-      return;
-    }
-    dot.classList.add('off');
-    text.textContent = st.stage === 'no-caption-tracks' || st.stage === 'no-captions'
-      ? 'No captions on this video'
-      : 'Idle (' + st.stage + ')';
-    meta.textContent = st.stage === 'no-caption-tracks'
-      ? 'YouTube served no caption track — native subtitles left alone'
-      : (st.kind === 'watch' && !state.style.videosOn ? 'Videos toggle is off' :
-        st.kind === 'shorts' && !state.style.shortsOn ? 'Shorts toggle is off' : '');
   }
 
   function buildLanguageOptions(st) {
@@ -501,12 +471,15 @@
     $('favToggle').addEventListener('click', function () { toggleFav(state.style.fontFamily); });
 
     $('reload').addEventListener('click', function () {
+      const btn = $('reload');
+      btn.classList.remove('spin');
+      void btn.offsetWidth;
+      btn.classList.add('spin');
       chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
         const tab = tabs && tabs[0];
         if (!tab) return;
-        $('statusText').textContent = 'Reloading…';
         chrome.tabs.sendMessage(tab.id, { type: 'wp:reload' }, function () {
-          void chrome.runtime.lastError;
+          if (chrome.runtime.lastError) chrome.tabs.reload(tab.id);
           setTimeout(refreshStatus, 900);
         });
       });

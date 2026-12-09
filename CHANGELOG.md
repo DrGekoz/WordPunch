@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.5
+
+- Popup status text is gone: a single bare reload button replaces it (no labels, no context).
+- **Realtime hot-swap.** Style changes land on the live video without a reload:
+  the popup broadcasts straight to every YouTube tab, and the page itself polls the local server
+  every 400ms so edits made in the localhost editor apply just as fast. Storage echoes and stale
+  server copies are ignored by timestamp so settings can never bounce backwards.
+- The editor loads the current settings from localhost on open and picks up changes made in the
+  popup, so it never saves over newer values.
+
 ## 1.0.4
 
 - Buy me a coffee link pinned to the bottom of the popup and the localhost editor, showing the

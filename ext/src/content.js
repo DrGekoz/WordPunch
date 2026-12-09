@@ -721,15 +721,51 @@
     }
   }
 
-  function onStorageChanged(changes, area) {
-    if (area !== 'local' || !changes[STYLE_KEY]) return;
+  /** Apply a style object to the running page, right now. */
+  function applyStyleNow(next) {
     const prev = state.style;
-    state.style = D.withDefaults(changes[STYLE_KEY].newValue);
+    state.style = next || state.style;
     if (prev.fontFamily !== state.style.fontFamily || prev.fontWeight !== state.style.fontWeight) ensureFont();
     if (prev.showSoundTags !== state.style.showSoundTags && state.rawCues.length) applyTextOptions();
-    if (state.root) { applyRootStyle(); }
+    if (state.root) applyRootStyle();
     rebuildNow();
-    sync('style');
+  }
+
+  function onStorageChanged(changes, area) {
+    if (area !== 'local' || !changes[STYLE_KEY]) return;
+    const incoming = D.withDefaults(changes[STYLE_KEY].newValue);
+    const cur = state.style._updatedAt || 0;
+    const next = incoming._updatedAt || 0;
+    if (next && cur && next <= cur) return;   // stale echo; we already show something newer
+    applyStyleNow(incoming);
+  }
+
+  /* The editor page (127.0.0.1:8799) cannot message the extension, so the page itself watches the
+   * server for newer styles. 800ms while visible: fast enough to feel instant, cheap enough to leave
+   * running on every video tab. */
+  const SERVER = 'http://127.0.0.1:8799';
+  let stylePoll = 0;
+
+  async function pollServerStyle() {
+    if (!state.active || document.hidden) return;
+    try {
+      const res = await fetch(SERVER + '/style?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.style || !data.updatedAt) return;
+      const cur = state.style._updatedAt || 0;
+      if (data.updatedAt <= cur) return;
+      const merged = D.withDefaults(Object.assign({}, data.style, { _updatedAt: data.updatedAt }));
+      applyStyleNow(merged);
+      const obj = {};
+      obj[STYLE_KEY] = merged;
+      chrome.storage.local.set(obj);   // keep the popup in step; the echo is ignored above
+    } catch (e) { /* server offline is normal */ }
+  }
+
+  function startStylePolling() {
+    if (stylePoll) return;
+    stylePoll = setInterval(pollServerStyle, 400);
   }
 
   /* ------------------------------------------------------------------- messaging */
@@ -751,6 +787,13 @@
         videoId: state.videoId,
         title: (document.querySelector('h1.ytd-watch-metadata yt-formatted-string') || {}).textContent || document.title
       });
+      return true;
+    }
+    if (msg.type === 'wp:apply' && msg.style) {
+      const cur = state.style._updatedAt || 0;
+      const next = msg.style._updatedAt || 0;
+      if (!next || next >= cur) applyStyleNow(D.withDefaults(msg.style));
+      respond({ ok: true });
       return true;
     }
     if (msg.type === 'wp:reload') {
@@ -793,6 +836,7 @@
   }, 1200);
 
   chrome.storage.onChanged.addListener(onStorageChanged);
+  startStylePolling();
 
   chrome.runtime.sendMessage({ type: 'wp:pull-style' }, function (res) {
     void chrome.runtime.lastError;

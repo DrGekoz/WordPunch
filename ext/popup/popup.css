@@ -336,3 +336,17 @@ h1 {
   font-variant-numeric: tabular-nums;
   font-size: 10.5px;
 }
+
+.tools { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+.reload-btn {
+  width: 28px; height: 28px; display: grid; place-items: center;
+  border-radius: 9px; cursor: pointer;
+  background: linear-gradient(180deg, #1b2130, #151a24);
+  border: 1px solid var(--line);
+  color: var(--muted); font-size: 15px; line-height: 1;
+  transition: color .15s, border-color .15s, background .15s, transform .3s;
+}
+.reload-btn:hover { color: var(--accent); border-color: rgba(255, 212, 0, .55); }
+.reload-btn:active { transform: rotate(180deg); }
+.reload-btn.spin { animation: wp-spin .6s linear; }
+@keyframes wp-spin { to { transform: rotate(360deg); } }
