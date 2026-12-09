@@ -156,7 +156,9 @@ h1 {
 .preview-wrap { margin-bottom: 10px; }
 .preview {
   position: relative;
-  aspect-ratio: 16 / 9;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 68px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background:
@@ -166,15 +168,14 @@ h1 {
   overflow: hidden;
   padding: 0;
 }
+.preview-window {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  overflow: hidden;
+}
 .preview-stage {
-  position: absolute; left: 0; top: 0;
+  position: absolute; left: 0;
   transform-origin: top left;
   pointer-events: none;
-}
-.prev-root {
-  position: absolute; left: 0; right: 0;
-  text-align: center;
-  padding: 0 4%;
 }
 .preview-empty {
   position: absolute; inset: 0;
@@ -186,15 +187,6 @@ h1 {
 .preview.empty .preview-empty { opacity: .65; }
 .preview-label { margin-top: 3px; font-size: 10px; color: var(--muted); text-align: right; letter-spacing: .4px; }
 
-.wp-block { display: inline-block; max-width: 100%; }
-.wp-line {
-  display: block;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  margin: 1px 0;
-  -webkit-font-smoothing: antialiased;
-}
-.wp-line.idle { opacity: .5; }
 .wp-w {
   display: inline-block;
   transition: color var(--wp-anim, 180ms) ease, transform var(--wp-anim, 180ms) cubic-bezier(.2, .8, .2, 1), opacity var(--wp-anim, 180ms) linear;

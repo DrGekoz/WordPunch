@@ -325,6 +325,43 @@
   }
 
   /**
+   * The overlay stylesheet, shared by the page and the popup preview so the miniature is the real
+   * thing rather than a lookalike. `prefix` is the root selector.
+   */
+  function overlayCss(prefix) {
+    const p = prefix;
+    return [
+      p + '{--wp-fallback:Arial;position:absolute;left:50%;transform:translateX(-50%);width:84%;max-width:1500px;text-align:center;pointer-events:none;z-index:60;opacity:0;transition:opacity 140ms linear;-webkit-font-smoothing:antialiased}',
+      p + '.wp-visible{opacity:1}',
+      p + ' .wp-block{display:inline-block;max-width:100%}',
+      p + ' .wp-line{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:break-word;margin:0.08em 0}',
+      p + ' .wp-line.wp-idle{opacity:calc(0.55 * var(--wp-idle, 1));filter:saturate(.75)}',
+      p + ' .wp-w{display:inline-block;transition:color var(--wp-anim) ease,transform var(--wp-anim) cubic-bezier(.2,.8,.2,1),opacity var(--wp-anim) linear,text-shadow var(--wp-anim) ease;transform-origin:50% 80%}',
+      p + ' .wp-tag{font-style:italic;opacity:.82;letter-spacing:.2px}',
+      p + ' .wp-mode-karaoke .wp-w{transition-duration:80ms}',
+      p + ' .wp-c{display:inline-block;opacity:0}',
+      p + ' .wp-c.wp-on{opacity:1}',
+      p + ' .wp-typing::after{content:"\\258F";color:var(--wp-accent);opacity:.9;animation:wp-blink 900ms steps(2,start) infinite}',
+      p + ' .wp-a-pop{animation:wp-pop var(--wp-anim) cubic-bezier(.175,.885,.32,1.275) both}',
+      p + ' .wp-a-slide{animation:wp-slide var(--wp-anim) ease-out both}',
+      p + ' .wp-a-bounce{animation:wp-bounce var(--wp-anim) cubic-bezier(.2,1.4,.4,1) both}',
+      p + ' .wp-cur{color:var(--wp-accent)}',
+      p + ' .wp-mode-karaoke .wp-cur{transform:scale(1.09) translateY(-2px)}',
+      p + ' .wp-hid{opacity:0}',
+      p + ' .wp-caret::after{content:"\\258F";color:var(--wp-accent);opacity:.9;animation:wp-blink 900ms steps(2,start) infinite}',
+      '@keyframes wp-blink{50%{opacity:0}}',
+      '@keyframes wp-pop{0%{transform:scale(.8);opacity:0}60%{transform:scale(1.07);opacity:1}100%{transform:scale(1);opacity:1}}',
+      '@keyframes wp-slide{0%{transform:translateY(26px);opacity:0}100%{transform:translateY(0);opacity:1}}',
+      '@keyframes wp-bounce{0%{transform:translateY(30px) scale(.92);opacity:0}55%{transform:translateY(-7px) scale(1.04);opacity:1}100%{transform:translateY(0) scale(1);opacity:1}}',
+      '@keyframes wp-fade{0%{opacity:0}100%{opacity:1}}',
+      p + ' .wp-in-pop{animation:wp-pop var(--wp-anim) cubic-bezier(.175,.885,.32,1.275) both}',
+      p + ' .wp-in-slide{animation:wp-slide var(--wp-anim) ease-out both}',
+      p + ' .wp-in-bounce{animation:wp-bounce var(--wp-anim) cubic-bezier(.2,1.4,.4,1) both}',
+      p + ' .wp-in-fade{animation:wp-fade var(--wp-anim) linear both}'
+    ];
+  }
+
+  /**
    * Does this word begin a sentence-like phrase? Leading punctuation is ignored ("Hello, ...And).
    * ALL-CAPS words are shouting, not a new line, so a word only qualifies when it has lowercase
    * letters after the capital: "Hey," and "Texas" do, "THIS" and "OK" do not.
@@ -436,6 +473,7 @@
     timingQuality: timingQuality,
     windowRows: windowRows,
     syncLead: syncLead,
+    overlayCss: overlayCss,
     splitCueAtCapitals: splitCueAtCapitals,
     splitCuesAtCapitals: splitCuesAtCapitals,
     startsCapital: startsCapital,

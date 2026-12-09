@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.1
+
+- **The preview is now the overlay's own renderer.** The page and the popup share one stylesheet
+  (`overlayCss()`), so the mini caption uses the same font, weight, size, letter-spacing, transform,
+  text shadow, padding, accent colour, idle opacity and per-animation rules — it is the real thing
+  scaled down, not a lookalike. The font is loaded and confirmed before drawing, so it never flashes a
+  fallback face.
+- **No dead space.** The preview measures the rendered caption and crops the window to the band it
+  actually occupies (caption height plus the bottom offset plus breathing room), sized from the video's
+  true 1920x1080 frame rather than the player element, so there are no letterbox bars inside the box.
+- Verified in the live popup: box 376x68 with the caption 26px off the bottom against an expected 25px
+  for a 12% offset, video aspect preserved, real font reported as loaded, and the text matching the
+  playing video's current line.
+
 ## 1.1.0
 
 - **A capital letter forces a new line.** Each caption is split into display lines at every

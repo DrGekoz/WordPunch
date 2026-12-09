@@ -1,6 +1,7 @@
 /* WordPunch — popup controller. Read/write style with auto-save, live preview, font search. */
 (function () {
   const D = globalThis.WordPunchDefaults;
+  const C = globalThis.WordPunchCaptions;
   const STYLE_KEY = 'wpStyle';
   const FAV_KEY = 'wpFavs';
   const FILTER_KEY = 'wpFilters';
@@ -402,6 +403,14 @@
     block.appendChild(msg);
   }
 
+  function ensurePreviewCss() {
+    if (document.getElementById('prev-overlay-css')) return;
+    const el = document.createElement('style');
+    el.id = 'prev-overlay-css';
+    el.textContent = C.overlayCss('.prev-root').join('');
+    document.head.appendChild(el);
+  }
+
   function drawLive(snap) {
     const box = $('preview');
     const label = $('previewLabel');
@@ -424,13 +433,21 @@
     box.classList.remove('empty');
     label.textContent = snap.track || 'live captions';
 
+    ensurePreviewCss();
+
     const st = snap.style || state.style;
-    const vw = Math.max(320, snap.videoWidth || 1280);
-    const vh = Math.max(180, snap.videoHeight || 720);
-    const scale = (box.clientWidth || 320) / vw;
+    // use the video's own frame, not the player box, so there are no letterbox bars in the miniature
+    const vw = Math.max(160, snap.naturalWidth || snap.videoWidth || 1280);
+    const vh = Math.max(90, snap.naturalHeight || snap.videoHeight || 720);
+    box.style.aspectRatio = vw + ' / ' + vh;
+    const boxW = box.clientWidth || (box.parentElement && box.parentElement.clientWidth) || 320;
+    const scale = boxW / vw;
 
     const block = $('previewBlock');
     block.innerHTML = '';
+
+    const win = document.createElement('div');
+    win.className = 'preview-window';
 
     const stage = document.createElement('div');
     stage.className = 'preview-stage';
@@ -439,7 +456,7 @@
     stage.style.transform = 'scale(' + scale + ')';
 
     const root = document.createElement('div');
-    root.className = 'prev-root';
+    root.className = 'prev-root wp-visible wp-mode-' + (st.animation || 'karaoke');
     root.style.bottom = (st.positionBottom == null ? 12 : st.positionBottom) + '%';
     root.style.setProperty('--wp-accent', st.accentColor || '#FFD400');
     root.style.setProperty('--wp-anim', (st.animMs || 180) + 'ms');
@@ -468,11 +485,23 @@
 
     root.appendChild(blockEl);
     stage.appendChild(root);
-    block.appendChild(stage);
+    win.appendChild(stage);
+    block.appendChild(win);
 
-    if (st.fontFamily && st.fontFamily !== state.previewFontLoaded) {
-      state.previewFontLoaded = st.fontFamily;
-      loadFontForPreview(st.fontFamily, st.fontWeight).catch(function () {});
+    // Crop to the band the captions actually occupy: no dead sky above, nothing clipped below.
+    const blockH = root.getBoundingClientRect().height / (scale || 1);
+    const bottomPx = vh * ((st.positionBottom == null ? 12 : st.positionBottom) / 100);
+    const bandH = Math.min(vh, Math.max(90, Math.round(blockH + bottomPx + Math.max(22, blockH * 0.55))));
+    win.style.height = Math.round(bandH * scale) + 'px';
+    stage.style.top = (-(vh - bandH) * scale) + 'px';
+    box.style.aspectRatio = 'auto';
+    box.style.height = Math.round(bandH * scale) + 'px';
+
+    const key = (st.fontFamily || '') + ':' + (st.fontWeight || 700);
+    if (st.fontFamily && !previewLoaded.has(key)) {
+      loadFontForPreview(st.fontFamily, st.fontWeight || 700).then(function () {
+        renderPreview();   // redraw now the face is available, so the box never shows a fallback
+      }, function () {});
     }
   }
 
