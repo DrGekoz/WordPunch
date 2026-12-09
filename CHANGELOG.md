@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.2
+
+- **The preview reads at a glance again.** The caption is drawn at its real size with the real font,
+  then scaled to FILL the box width (short lines grow up to 2.9x, long lines shrink only as far as they
+  must). The previous version scaled the whole 1920x1080 frame instead, which left a 23px caption
+  rendering at about 4px.
+- The box height follows the caption: snug around the text with an 18px margin, no dead band above or
+  below.
+- The font is loaded before measuring, with a 2.5s safety net, so a blocked font shows the fallback
+  rather than an empty box, and the scale is never computed against the wrong face.
+
 ## 1.1.1
 
 - **The preview is now the overlay's own renderer.** The page and the popup share one stylesheet

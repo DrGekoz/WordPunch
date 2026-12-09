@@ -158,7 +158,7 @@ h1 {
   position: relative;
   width: 100%;
   box-sizing: border-box;
-  min-height: 68px;
+  min-height: 46px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background:
@@ -466,3 +466,17 @@ h1 {
 }
 .filter-foot .mini-btn { margin-left: 0; }
 .filter-foot .muted { margin-left: auto; font-size: 10px; }
+
+/* preview: the caption rendered at its real size, then scaled to fill the box */
+.prev-root.prev-plain {
+  position: static; left: auto; transform: none;
+  width: auto; max-width: none; opacity: 1;
+}
+.prev-root.prev-measure {
+  position: absolute; left: -9999px; top: 0;
+  display: inline-block; width: max-content;
+}
+.preview-window { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }
+.preview-stage { position: absolute; transform-origin: top left; pointer-events: none; }
+
+.preview.empty { min-height: 68px; }

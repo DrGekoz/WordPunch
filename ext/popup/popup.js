@@ -109,25 +109,34 @@
   /* ---------------------------------------------------------------- font loading */
 
   const previewLoaded = new Set();
+  const previewPending = {};
 
   function loadFontForPreview(family, weight) {
-    const key = family + ':' + weight;
+    const w = weight || 400;
+    const key = family + ':' + w;
     if (previewLoaded.has(key)) return Promise.resolve();
-    const url = 'https://fonts.googleapis.com/css2?family=' +
-      encodeURIComponent(family).replace(/%20/g, '+') + ':wght@' + (weight || 400) + '&display=swap';
-    return new Promise(function (resolve) {
+    if (previewPending[key]) return previewPending[key];
+
+    previewPending[key] = new Promise(function (resolve) {
+      let done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        previewLoaded.add(key);      // mark it either way: a blocked font must not stall the box
+        resolve();
+      }
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = url;
+      link.href = 'https://fonts.googleapis.com/css2?family=' +
+        encodeURIComponent(family).replace(/%20/g, '+') + ':wght@' + w + '&display=swap';
       link.onload = function () {
-        document.fonts.load((weight || 400) + ' 40px "' + family + '"').then(function () {
-          previewLoaded.add(key);
-          resolve();
-        }, resolve);
+        document.fonts.load(w + ' 40px "' + family + '"').then(finish, finish);
       };
-      link.onerror = resolve;
+      link.onerror = finish;
       document.head.appendChild(link);
+      setTimeout(finish, 2500);      // safety net so the preview always draws
     });
+    return previewPending[key];
   }
 
   /* ----------------------------------------------------------------- controls */
@@ -436,66 +445,86 @@
     ensurePreviewCss();
 
     const st = snap.style || state.style;
-    // use the video's own frame, not the player box, so there are no letterbox bars in the miniature
-    const vw = Math.max(160, snap.naturalWidth || snap.videoWidth || 1280);
-    const vh = Math.max(90, snap.naturalHeight || snap.videoHeight || 720);
-    box.style.aspectRatio = vw + ' / ' + vh;
     const boxW = box.clientWidth || (box.parentElement && box.parentElement.clientWidth) || 320;
-    const scale = boxW / vw;
+
+    // never measure against a fallback face: wait for the real font, then draw once
+    const fontKey = (st.fontFamily || '') + ':' + (st.fontWeight || 700);
+    if (st.fontFamily && !previewLoaded.has(fontKey)) {
+      loadFontForPreview(st.fontFamily, st.fontWeight || 700).then(function () {
+        renderPreview();
+      }, function () {});
+      if (!document.querySelector('#previewBlock .wp-line')) previewMessage('loading ' + st.fontFamily + '...');
+      return;
+    }
+
+    function buildBlock() {
+      const el = document.createElement('div');
+      el.className = 'wp-block';
+      const idx = typeof snap.wordIndex === 'number' ? snap.wordIndex : -1;
+      snap.rows.forEach(function (row) {
+        const line = document.createElement('div');
+        line.className = 'wp-line' + (row.active ? '' : ' wp-idle');
+        line.style.cssText = cssFor(st);
+        row.words.forEach(function (w, i) {
+          const span = document.createElement('span');
+          span.className = 'wp-w';
+          span.textContent = w;
+          if (row.active) {
+            if (i === idx) span.classList.add('wp-cur');
+            else if (i > idx && st.hideUpcoming) span.classList.add('wp-hid');
+          }
+          line.appendChild(span);
+          if (i < row.words.length - 1) line.appendChild(document.createTextNode(' '));
+        });
+        el.appendChild(line);
+      });
+      return el;
+    }
 
     const block = $('previewBlock');
     block.innerHTML = '';
 
-    const win = document.createElement('div');
-    win.className = 'preview-window';
+    // 1. measure the caption at its real size, off-screen
+    const probe = document.createElement('div');
+    probe.className = 'prev-root prev-plain prev-measure';
+    probe.style.setProperty('--wp-accent', st.accentColor || '#FFD400');
+    probe.style.setProperty('--wp-anim', (st.animMs || 180) + 'ms');
+    probe.appendChild(buildBlock());
+    block.appendChild(probe);
+    const rect = probe.getBoundingClientRect();
+    const natW = Math.max(40, rect.width);
+    const natH = Math.max(20, rect.height);
+    block.innerHTML = '';
 
+    // 2. scale it to FILL the box: short lines get big, long lines shrink only as far as they must
+    const scale = Math.max(0.32, Math.min(2.9, (boxW - 22) / natW));
+    const shownW = Math.round(natW * scale);
+    const shownH = Math.round(natH * scale);
+    box.style.aspectRatio = 'auto';
+    box.style.minHeight = '0';
+    box.style.height = Math.max(46, shownH + 18) + 'px';
+
+    // 3. draw it
     const stage = document.createElement('div');
     stage.className = 'preview-stage';
-    stage.style.width = vw + 'px';
-    stage.style.height = vh + 'px';
+    stage.style.width = natW + 'px';
+    stage.style.height = natH + 'px';
     stage.style.transform = 'scale(' + scale + ')';
+    stage.style.left = Math.max(0, Math.round((boxW - shownW) / 2)) + 'px';
+    stage.style.top = '9px';
 
     const root = document.createElement('div');
-    root.className = 'prev-root wp-visible wp-mode-' + (st.animation || 'karaoke');
-    root.style.bottom = (st.positionBottom == null ? 12 : st.positionBottom) + '%';
+    root.className = 'prev-root prev-plain';
     root.style.setProperty('--wp-accent', st.accentColor || '#FFD400');
     root.style.setProperty('--wp-anim', (st.animMs || 180) + 'ms');
-
-    const blockEl = document.createElement('div');
-    blockEl.className = 'wp-block';
-
-    const idx = typeof snap.wordIndex === 'number' ? snap.wordIndex : -1;
-    snap.rows.forEach(function (row) {
-      const line = document.createElement('div');
-      line.className = 'wp-line' + (row.active ? '' : ' wp-idle');
-      line.style.cssText = cssFor(st);
-      row.words.forEach(function (w, i) {
-        const span = document.createElement('span');
-        span.className = 'wp-w';
-        span.textContent = w;
-        if (row.active) {
-          if (i === idx) span.classList.add('wp-cur');
-          else if (i > idx && st.hideUpcoming) span.classList.add('wp-hid');
-        }
-        line.appendChild(span);
-        if (i < row.words.length - 1) line.appendChild(document.createTextNode(' '));
-      });
-      blockEl.appendChild(line);
-    });
-
-    root.appendChild(blockEl);
+    root.appendChild(buildBlock());
     stage.appendChild(root);
+
+    const win = document.createElement('div');
+    win.className = 'preview-window';
+    win.style.height = '100%';
     win.appendChild(stage);
     block.appendChild(win);
-
-    // Crop to the band the captions actually occupy: no dead sky above, nothing clipped below.
-    const blockH = root.getBoundingClientRect().height / (scale || 1);
-    const bottomPx = vh * ((st.positionBottom == null ? 12 : st.positionBottom) / 100);
-    const bandH = Math.min(vh, Math.max(90, Math.round(blockH + bottomPx + Math.max(22, blockH * 0.55))));
-    win.style.height = Math.round(bandH * scale) + 'px';
-    stage.style.top = (-(vh - bandH) * scale) + 'px';
-    box.style.aspectRatio = 'auto';
-    box.style.height = Math.round(bandH * scale) + 'px';
 
     const key = (st.fontFamily || '') + ':' + (st.fontWeight || 700);
     if (st.fontFamily && !previewLoaded.has(key)) {
