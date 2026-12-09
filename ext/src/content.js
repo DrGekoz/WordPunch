@@ -588,6 +588,8 @@
       try {
         state.video.removeEventListener('play', LOCAL.onPlay);
         state.video.removeEventListener('pause', LOCAL.onPause);
+        state.video.removeEventListener('ratechange', LOCAL.onRate);
+        state.video.removeEventListener('seeked', LOCAL.onSeeked);
       } catch (e) { /* ignore */ }
     }
     try { if (LOCAL.proc) LOCAL.proc.disconnect(); } catch (e) { /* ignore */ }
@@ -619,6 +621,9 @@
       d.wpActive = String(!!state.active);
       d.wpWords = String(LOCAL.words.length);
       d.wpCues = String((state.rawCues || []).length);
+      const cues = state.rawCues || [];
+      d.wpCueStart = cues.length ? String(cues[cues.length - 1].start) : '';
+      d.wpRate = String((state.video && state.video.playbackRate) || 1);
     } catch (e) { /* ignore */ }
   }
 
@@ -654,9 +659,10 @@
     // timeslice gives fragments that only the first of which carries the container header, and
     // decodeAudioData rejects those ("Unable to decode audio data"); one recorder per segment is
     // always decodable.
+    LOCAL.segmentMs = 1500;
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
 
-    function sendBlob(blob, startedAtMs) {
+    function sendBlob(blob, anchor) {
       blob.arrayBuffer().then(function (buf) {
         const bytes = new Uint8Array(buf);
         let bin = '';
@@ -668,7 +674,12 @@
           source: 'wp-content',
           type: 'wp:whisper-blob',
           b64: btoa(bin),
-          atMs: startedAtMs
+          // The media clock is the truth: the words this segment contains span exactly
+          // startMediaMs -> endMediaMs of the video, whatever the playback rate did in between.
+          startMediaMs: anchor.startMediaMs,
+          endMediaMs: anchor.endMediaMs,
+          rate: anchor.rate,
+          wallMs: anchor.wallMs
         }, function () { void chrome.runtime.lastError; });
       }).catch(function () { /* ignore */ });
     }
@@ -679,14 +690,30 @@
       if (!video || video.paused) { LOCAL.wantSeg = true; return; }
       LOCAL.wantSeg = false;
       const rec = new MediaRecorder(new MediaStream(LOCAL.stream.getAudioTracks()), { mimeType: mime, audioBitsPerSecond: 32000 });
-      const startedAt = Math.round((video.currentTime || 0) * 1000);
+      const anchor = {
+        startMediaMs: Math.round((video.currentTime || 0) * 1000),
+        startWallMs: performance.now(),
+        rate: video.playbackRate || 1,
+        endMediaMs: null,
+        wallMs: 0
+      };
       LOCAL.rec = rec;
-      rec.ondataavailable = function (e) { if (e.data && e.data.size) sendBlob(e.data, startedAt); };
+      LOCAL.anchor = anchor;
+      rec.ondataavailable = function (e) {
+        if (!e.data || !e.data.size) return;
+        // close the segment on the media clock too, so a rate change mid-segment is still correct
+        anchor.endMediaMs = Math.round((video.currentTime || 0) * 1000);
+        anchor.wallMs = Math.round(performance.now() - anchor.startWallMs);
+        if (anchor.endMediaMs <= anchor.startMediaMs) return;   // seeked backwards: drop it
+        sendBlob(e.data, anchor);
+      };
       rec.onstop = function () { if (LOCAL.on) recordSegment(); };
       try { rec.start(); } catch (e) { return; }
+      // Short segments keep the newest words close to the playhead: latency is roughly one segment
+      // plus inference, and inference runs 3-5x faster than the audio it is given.
       LOCAL.segTimer = setTimeout(function () {
         try { if (rec.state === 'recording') rec.stop(); } catch (e) { /* ignore */ }
-      }, 6000);
+      }, LOCAL.segmentMs);
     }
     LOCAL.recordSegment = recordSegment;
     recordSegment();
@@ -694,8 +721,28 @@
     // follow the player: no point transcribing a paused video
     LOCAL.onPlay = function () { if (LOCAL.wantSeg && LOCAL.on) recordSegment(); };
     LOCAL.onPause = function () { LOCAL.wantSeg = true; };
+
+    // A seek or a rate change invalidates anything already in flight: restart the segment cleanly and
+    // tell the engine to drop its decoder state, so no word lands on a timestamp that no longer exists.
+    LOCAL.reanchor = function (why) {
+      if (!LOCAL.on) return;
+      LOCAL.words = [];
+      state.rawCues = [];
+      if (LOCAL.rec) {
+        try { LOCAL.rec.onstop = null; LOCAL.rec.stop(); } catch (e) { /* ignore */ }
+        LOCAL.rec = null;
+      }
+      if (LOCAL.segTimer) { clearTimeout(LOCAL.segTimer); LOCAL.segTimer = null; }
+      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-reset' }, function () { void chrome.runtime.lastError; });
+      if (why !== 'ratechange') rebuildFromLocalWords();
+      recordSegment();
+    };
+    LOCAL.onRate = function () { LOCAL.reanchor('ratechange'); };
+    LOCAL.onSeeked = function () { LOCAL.reanchor('seeked'); };
     video.addEventListener('play', LOCAL.onPlay);
     video.addEventListener('pause', LOCAL.onPause);
+    video.addEventListener('ratechange', LOCAL.onRate);
+    video.addEventListener('seeked', LOCAL.onSeeked);
 
     // Pull the transcript instead of waiting for a push: extensions only receive pushed messages in
     // the tab they were resolved for, which is fragile across background restarts. Polling is simple
@@ -706,7 +753,12 @@
       chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-drain' }, function (res) {
         void chrome.runtime.lastError;
         if (!res || !res.words || !res.words.length) return;
-        LOCAL.words = LOCAL.words.concat(res.words);
+        const seen = new Set(LOCAL.words.map(function (w) { return w.start + '|' + w.text; }));
+        for (const w of res.words) {
+          const key = w.start + '|' + w.text;
+          if (!seen.has(key)) { seen.add(key); LOCAL.words.push(w); }
+        }
+        LOCAL.words.sort(function (a, b) { return a.start - b.start; });
         rebuildFromLocalWords();
       });
     }, 700);

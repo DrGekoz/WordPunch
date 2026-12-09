@@ -132,8 +132,20 @@ async function decodeChunk(b64) {
 }
 
 /** Both engines report words as {text, timestamp:[startS, endS]}; make them cue-shaped. */
-function normWords(words, offsetMs) {
+/**
+ * Place the engine's words on the video's media timeline.
+ *
+ * The engine reports seconds measured in the recorded audio. That audio covers exactly
+ * startMediaMs -> endMediaMs of the video, which is NOT the same span as the audio's own length
+ * whenever the playback rate is not 1 (2x playback records twice as much video per second of audio).
+ * Mapping through the segment's media span therefore accounts for the start point inside the video,
+ * the amount of video the segment actually covered, and the playback speed - including a speed change
+ * during the segment, because the span is read from the media clock at both ends.
+ */
+function normWords(words, startMediaMs, spanMediaMs, windowMs) {
   const out = [];
+  const span = spanMediaMs > 0 ? spanMediaMs : windowMs;
+  const scale = windowMs > 0 ? span / windowMs : 1;
   for (const w of words || []) {
     const text = String((w && w.text) || '').trim();
     if (!text) continue;
@@ -146,26 +158,43 @@ function normWords(words, offsetMs) {
     if (start == null && typeof w.start === 'number') start = w.start;
     if (end == null && typeof w.end === 'number') end = w.end;
     if (start == null) continue;
-    out.push({
-      text: text,
-      start: Math.round(offsetMs + start * 1000),
-      end: Math.round(offsetMs + (end == null ? start + 0.24 : end) * 1000)
-    });
+    // Clamp into the segment's own window. An engine can emit a timestamp slightly past the audio it
+    // was given, and once that is scaled by the playback rate it lands minutes into the future - which
+    // is exactly what a cue racing ahead of the playhead looks like.
+    const maxMs = startMediaMs + span;
+    let sMs = Math.round(startMediaMs + start * 1000 * scale);
+    let eMs = Math.round(startMediaMs + (end == null ? start + 0.24 : end) * 1000 * scale);
+    if (sMs > maxMs) sMs = maxMs;
+    if (eMs > maxMs) eMs = maxMs;
+    if (sMs < startMediaMs) sMs = startMediaMs;
+    if (eMs <= sMs) eMs = sMs + 80;
+    if (eMs > maxMs) eMs = maxMs;
+    out.push({ text: text, start: sMs, end: eMs });
   }
   return out;
 }
 
 async function handleBlob(msg) {
   const { pcm, durMs } = await decodeChunk(msg.b64);
-  // atMs is the video time when this segment STARTED recording, so that is where the words begin;
-  // subtracting the duration shifted every cue one segment earlier and nothing lined up on screen.
-  const offsetMs = Math.max(0, typeof msg.atMs === 'number' ? msg.atMs : heardMs);
+  const startMediaMs = Math.max(0, typeof msg.startMediaMs === 'number' ? msg.startMediaMs : heardMs);
+  let spanMediaMs = typeof msg.endMediaMs === 'number' ? msg.endMediaMs - startMediaMs : durMs;
+  if (!(spanMediaMs > 0)) spanMediaMs = durMs;
+  const offsetMs = startMediaMs;
 
   let sum = 0;
   for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
   lastRms = Math.sqrt(sum / Math.max(1, pcm.length));
   batches++;
   if (lastRms < 0.0008) return;            // silence: nothing to transcribe
+
+  // A background tab can throttle the audio tap, which produces a segment whose audio is much
+  // shorter than the wall time it covered. There is no way to know which part of that window the
+  // audio belonged to, so those segments are dropped rather than mapped onto the wrong video time.
+  const wallMs = typeof msg.wallMs === 'number' && msg.wallMs > 0 ? msg.wallMs : durMs;
+  if (Math.abs(durMs - wallMs) > Math.max(400, wallMs * 0.25)) {
+    post({ type: 'wp:whisper-progress', dropped: 'short-audio', audioMs: durMs, wallMs: wallMs });
+    return;
+  }
 
   let words = [];
   const t1 = performance.now();
@@ -179,16 +208,16 @@ async function handleBlob(msg) {
       try {
         const res = await streamer.processChunk(pcm);
         const chunkWords = (res && res.chunkWords && res.chunkWords.length) ? res.chunkWords : (res && res.words);
-        got = normWords(chunkWords, offsetMs);
+        got = normWords(chunkWords, startMediaMs, spanMediaMs, wallMs);
       } catch (e) {
         got = null;
       }
     }
     if (!got || !got.length) {
       const res = await parakeetModel.transcribe(pcm, SAMPLE_RATE, { returnTimestamps: true });
-      got = normWords(res && res.words, offsetMs);
+      got = normWords(res && res.words, startMediaMs, spanMediaMs, wallMs);
       if (!got.length && res && res.utterance_text) {
-        got = [{ text: String(res.utterance_text).trim(), start: offsetMs, end: offsetMs + durMs }];
+        got = [{ text: String(res.utterance_text).trim(), start: startMediaMs, end: startMediaMs + spanMediaMs }];
       }
     }
     words = got;
@@ -198,7 +227,7 @@ async function handleBlob(msg) {
     // Parakeet is still downloading: Moonshine keeps the words coming in the meantime.
     const pipe = moonshinePipe || await loadMoonshine();
     const out = await pipe(pcm, { chunk_length_s: 20, stride_length_s: 3, return_timestamps: 'word' });
-    words = normWords(out && out.chunks, offsetMs);
+    words = normWords(out && out.chunks, startMediaMs, spanMediaMs, wallMs);
     engineName = 'moonshine';
     backendName = 'moonshine-tiny';
   }
@@ -213,6 +242,9 @@ async function handleBlob(msg) {
   post({
     type: 'wp:whisper-progress',
     wordCount: words.length,
+    audioMs: durMs,
+    wallMs: typeof msg.wallMs === 'number' ? msg.wallMs : null,
+    spanMs: Math.round(spanMediaMs),
     sample: words.slice(0, 6).map(function (w) { return w.text; }).join(' ').slice(0, 90),
     heardMs: heardMs,
     costMs: costMs,
@@ -273,6 +305,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
 
   if (msg.type === 'wp:whisper-reset') {
     if (streamer) { try { streamer.reset(); } catch (e) { /* ignore */ } }
+    pending.length = 0;
     heardMs = 0;
     respond({ ok: true });
     return true;
