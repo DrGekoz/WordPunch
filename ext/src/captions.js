@@ -64,7 +64,42 @@
     return out;
   }
 
-  /** Split phrases that carry several words, spreading the span by character weight. */
+  /**
+   * Speech-duration weighting.
+   *
+   * A phrase-level caption gives us two true times: when the phrase starts and when it ends. Everything
+   * between them has to be estimated, and spreading it by character count is why a line is in sync at
+   * the start and slips through the middle before snapping back on the next phrase ("strength" is 8
+   * characters but one syllable; "it's" is 4 characters and also one).
+   *
+   * Syllables track speech far more closely, and a pause after punctuation gets extra weight so a beat
+   * in the middle of a phrase does not drag the following words early. Only timing values change here:
+   * the word list, its order and the phrase's endpoints are untouched, so rendering cannot glitch.
+   */
+  const VOWEL_GROUP = /[aeiouy]+/g;
+
+  function syllables(word) {
+    const w = String(word == null ? '' : word).toLowerCase().replace(/[^a-z']/g, '');
+    if (!w) return 1;
+    const groups = w.match(VOWEL_GROUP);
+    let n = groups ? groups.length : 1;
+    if (n > 1 && /e$/.test(w)) n -= 1;                 // silent final e
+    return Math.max(1, n);
+  }
+
+  function pauseWeight(part) {
+    const t = String(part == null ? '' : part);
+    if (/(\.\.\.|\u2026)["')\]]*$/.test(t)) return 2.0;
+    if (/[.!?]["')\]]*$/.test(t)) return 2.4;
+    if (/[,;:]["')\]]*$/.test(t)) return 1.2;
+    return 0;
+  }
+
+  function wordWeight(part) {
+    return Math.max(0.75, syllables(part) + pauseWeight(part));
+  }
+
+  /** Split phrases that carry several words, spreading the span by speech weight. */
   function expandPhrases(words) {
     const out = [];
     for (const w of words) {
@@ -73,12 +108,13 @@
         out.push({ text: w.text, start: w.start, end: Math.max(w.start + MIN_WORD_MS, w.end) });
         continue;
       }
-      const total = parts.reduce(function (a, p) { return a + p.length + 1; }, 0);
+      const weights = parts.map(wordWeight);
+      const total = weights.reduce(function (a, b) { return a + b; }, 0) || 1;
       const span = Math.max(MIN_WORD_MS * parts.length, w.end - w.start);
       let cursor = w.start;
-      for (const p of parts) {
-        const d = Math.max(MIN_WORD_MS, Math.round(span * ((p.length + 1) / total)));
-        out.push({ text: p, start: Math.round(cursor), end: Math.round(cursor + d) });
+      for (let i = 0; i < parts.length; i++) {
+        const d = Math.max(MIN_WORD_MS, Math.round(span * (weights[i] / total)));
+        out.push({ text: parts[i], start: Math.round(cursor), end: Math.round(cursor + d) });
         cursor += d;
       }
     }
@@ -324,6 +360,42 @@
     return Math.round((Number(byAnim[anim]) || 0) + (Number(sync.global) || 0));
   }
 
+  /* ------------------------------------------------------------------ NSFW words */
+
+  /**
+   * Words that get their own highlight colour when local (NSFW) captions are on. Matched after
+   * stripping punctuation and case, so "Fuck," and "fucking" both hit. Deliberately a plain list:
+   * the point is a visual cue, not content moderation.
+   */
+  const NSFW_WORDS = {
+    fuck: 1, fucks: 1, fucked: 1, fucker: 1, fuckers: 1, fucking: 1, fuckin: 1, motherfucker: 1,
+    shit: 1, shits: 1, shitty: 1, shitting: 1, bullshit: 1, cunt: 1, cunts: 1, dick: 1, dicks: 1,
+    cock: 1, cocks: 1, pussy: 1, pussies: 1, ass: 1, asses: 1, arse: 1, asshole: 1, assholes: 1,
+    bastard: 1, bastards: 1, whore: 1, whores: 1, slut: 1, sluts: 1, tits: 1, titties: 1,
+    nipple: 1, nipples: 1, boobs: 1, cum: 1, cumming: 1, cummed: 1, jizz: 1, horny: 1,
+    blowjob: 1, handjob: 1, dildo: 1, vibrator: 1, orgasm: 1, orgasms: 1, masturbate: 1,
+    masturbating: 1, masturbation: 1, porn: 1, porno: 1, pornhub: 1, nude: 1, nudes: 1, naked: 1,
+    penis: 1, vagina: 1, anal: 1, sex: 1, sexy: 1, bdsm: 1, fetish: 1, squirt: 1, squirting: 1,
+    creampie: 1, threesome: 1, blowjobs: 1, gangbang: 1, nip: 1, nips: 1, knob: 1, wank: 1,
+    wanking: 1, twat: 1, prick: 1, bollocks: 1, bugger: 1, damn: 0
+  };
+
+  function isNsfwWord(text) {
+    const word = String(text == null ? '' : text).toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
+    return !!NSFW_WORDS[word];
+  }
+
+  /**
+   * What colour the spoken word should be. The NSFW colour only exists while the local-caption
+   * (NSFW) switch is on; everything else keeps the normal accent.
+   */
+  function highlightColour(wordText, style) {
+    if (style && style.localCaptions && isNsfwWord(wordText)) {
+      return style.nsfwHighlight || '#FF2D2D';
+    }
+    return '';
+  }
+
   /** The one true word style. The page and the popup both call this. */
   function cssFor(style) {
     const w = Math.max(0, style.outlineWidth || 0);
@@ -507,6 +579,11 @@
     syncLead: syncLead,
     overlayCss: overlayCss,
     cssFor: cssFor,
+    isNsfwWord: isNsfwWord,
+    highlightColour: highlightColour,
+    syllables: syllables,
+    wordWeight: wordWeight,
+    pauseWeight: pauseWeight,
     splitCueAtCapitals: splitCueAtCapitals,
     splitCuesAtCapitals: splitCuesAtCapitals,
     startsCapital: startsCapital,

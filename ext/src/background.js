@@ -38,7 +38,60 @@ async function pullStyle() {
 }
 
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
+  if (msg && msg.source === 'wp-offscreen') {
+    // progress/errors to the popup, words to the tab that is being transcribed
+    if (msg.type === 'wp:whisper-words') {
+      const to = whisperTabId;
+      if (to != null) {
+        chrome.tabs.sendMessage(to, msg, function () { void chrome.runtime.lastError; });
+      }
+    } else {
+      chrome.runtime.sendMessage(msg, function () { void chrome.runtime.lastError; });
+    }
+    return false;
+  }
+
   if (!msg) return;
+  /* ---- local captions: the offscreen document runs Whisper, the tab that asked gets the words ---- */
+  let whisperTabId = null;
+
+  async function ensureOffscreen() {
+    const existing = await chrome.runtime.getContexts({
+      contextTypes: ['OFFSCREEN_DOCUMENT']
+    }).catch(function () { return []; });
+    if (existing && existing.length) return true;
+    try {
+      await chrome.offscreen.createDocument({
+        url: 'offscreen.html',
+        reasons: ['WORKERS'],
+        justification: 'Transcribe video audio locally with Whisper to generate captions.'
+      });
+      return true;
+    } catch (e) {
+      return String(e && e.message || '').indexOf('single offscreen') !== -1;
+    }
+  }
+
+  if (msg.type === 'wp:ensure-offscreen') {
+    ensureOffscreen().then(function (ok) { respond({ ok: !!ok }); });
+    return true;
+  }
+
+  if (msg.source === 'wp-content' && !msg.relayed && msg.type && msg.type.indexOf('wp:whisper-') === 0) {
+    if (sender && sender.tab) whisperTabId = sender.tab.id;
+    ensureOffscreen().then(async function (ok) {
+      if (!ok) return respond({ ok: false });
+      try {
+        // flag it, or this same listener picks the forwarded copy up and relays it forever
+        const res = await chrome.runtime.sendMessage(Object.assign({}, msg, { relayed: true }));
+        respond(res || { ok: true });
+      } catch (e) {
+        respond({ ok: false, error: String(e && e.message || e) });
+      }
+    });
+    return true;
+  }
+
   if (msg.type === 'wp:snapshot-request') {
     chrome.tabs.query({ url: 'https://www.youtube.com/*' }, function (tabs) {
       const list = (tabs || []).filter(function (t) { return !t.discarded; });

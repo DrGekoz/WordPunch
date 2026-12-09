@@ -8,6 +8,8 @@
   const F = globalThis.WordPunchFonts;
   const LOG = '[WordPunch]';
   const STYLE_KEY = 'wpStyle';
+  const NO_CAPS_KEY = 'wpNoCaptions';
+  const NO_CAPS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const LOAD_DEADLINE_MS = 45000;
 
   const state = {
@@ -25,6 +27,8 @@
     line: null,
     wordEls: [],
     charSets: [],
+    trackSource: '',
+    noCaptions: {},   // videoId -> when we found none, so one dead video never keeps retrying
     cueIndex: -1,
     wordIndex: -2,
     raf: 0,
@@ -207,6 +211,13 @@
       else if (hide) el.classList.add('wp-hid');
       // every style highlights the current word with the accent colour; the motion comes on top
       el.classList.toggle('wp-cur', i === idx);
+      if (i === idx) {
+        const nsfwColour = C.highlightColour(el.textContent, state.style);
+        if (nsfwColour) el.style.color = nsfwColour;
+        else if (el.style.color) el.style.color = '';
+      } else if (el.style.color) {
+        el.style.color = '';
+      }
     }
 
     if (anim === 'typewriter' && idx >= 0) {
@@ -357,25 +368,61 @@
     return asrEn || tracks[0];
   }
 
+  /** How much of the timing is genuinely per-word rather than interpolated across a phrase. */
+  function timingScore(cues) {
+    let words = 0;
+    let distinct = 0;
+    for (const cue of cues || []) {
+      const seen = {};
+      for (const w of cue.words) {
+        words++;
+        seen[w.start] = 1;
+      }
+      distinct += Object.keys(seen).length;
+    }
+    return words ? distinct / words : 0;
+  }
+
+  /**
+   * json3 gives phrase-level events with the words inside them un-timed; srv3 carries a <s t="...">
+   * offset per word. Ask for both and keep whichever actually knows where the words are, so a track
+   * that can be exact is not spread out by estimation.
+   */
   async function fetchTrackCues(track) {
     const base = String(track.baseUrl || '').replace(/([?&])fmt=[^&]*/g, '$1').replace(/[?&]$/, '');
-    const url = base + (base.indexOf('?') === -1 ? '?' : '&') + 'fmt=json3';
-    const res = await fetch(url, { credentials: 'include' });
-    if (res.ok) {
-      const text = await res.text();
-      if (text && text.trim()[0] === '{') {
-        try {
-          const cues = C.buildFromJson3(JSON.parse(text));
-          if (cues.length) return cues;
-        } catch (e) { /* fall through to srv3 */ }
+    const sep = base.indexOf('?') === -1 ? '?' : '&';
+    const grab = async function (fmt) {
+      try {
+        const res = await fetch(base + sep + 'fmt=' + fmt, { credentials: 'include' });
+        if (!res.ok) return null;
+        return await res.text();
+      } catch (e) {
+        return null;
       }
-      const alt = await fetch(String(track.baseUrl).replace(/([?&])fmt=[^&]*/g, '$1') + '&fmt=srv3', { credentials: 'include' });
-      if (alt.ok) {
-        const cues = C.parseSrv3(await alt.text());
-        if (cues.length) return cues;
-      }
+    };
+
+    const candidates = [];
+    const json3 = await grab('json3');
+    if (json3 && json3.trim()[0] === '{') {
+      try {
+        const cues = C.buildFromJson3(JSON.parse(json3));
+        if (cues.length) candidates.push({ name: 'json3', cues: cues, score: timingScore(cues) });
+      } catch (e) { /* ignore */ }
     }
-    throw new Error('track fetch failed');
+    const srv3 = await grab('srv3');
+    if (srv3 && srv3.indexOf('<') !== -1) {
+      try {
+        const cues = C.parseSrv3(srv3);
+        if (cues.length) candidates.push({ name: 'srv3', cues: cues, score: timingScore(cues) });
+      } catch (e) { /* ignore */ }
+    }
+
+    if (!candidates.length) throw new Error('track fetch failed');
+    candidates.sort(function (a, b) { return b.score - a.score; });
+    const best = candidates[0];
+    state.trackSource = best.name + (best.score >= 0.99 ? ' (per-word)' : ' (estimated)');
+    console.log(LOG + ' timing from ' + best.name + ', word-level score ' + best.score.toFixed(2));
+    return best.cues;
   }
 
   function requestTranscript() {
@@ -521,6 +568,137 @@
 
   /* ------------------------------------------------------------------ lifecycle */
 
+  /* ---------------------------------------------------------------- local captions (Whisper) */
+
+  const LOCAL = { on: false, stream: null, ctx: null, proc: null, gain: null, words: [] };
+
+  function localWanted() {
+    return !!state.style.localCaptions || state.localForVideo === true;
+  }
+
+  function stopLocal() {
+    LOCAL.on = false;
+    if (LOCAL.segTimer) { clearTimeout(LOCAL.segTimer); LOCAL.segTimer = null; }
+    if (LOCAL.rec) {
+      try { LOCAL.rec.onstop = null; LOCAL.rec.stop(); } catch (e) { /* ignore */ }
+      LOCAL.rec = null;
+    }
+    if (state.video && LOCAL.onPlay) {
+      try {
+        state.video.removeEventListener('play', LOCAL.onPlay);
+        state.video.removeEventListener('pause', LOCAL.onPause);
+      } catch (e) { /* ignore */ }
+    }
+    try { if (LOCAL.proc) LOCAL.proc.disconnect(); } catch (e) { /* ignore */ }
+    try { if (LOCAL.gain) LOCAL.gain.disconnect(); } catch (e) { /* ignore */ }
+    try { if (LOCAL.ctx) LOCAL.ctx.close(); } catch (e) { /* ignore */ }
+    if (LOCAL.stream) {
+      try { LOCAL.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ }
+    }
+    LOCAL.stream = LOCAL.ctx = LOCAL.proc = LOCAL.gain = null;
+  }
+
+  function rebuildFromLocalWords() {
+    if (!LOCAL.words.length) return;
+    const cues = C.groupCues(LOCAL.words.slice().sort(function (a, b) { return a.start - b.start; }));
+    if (!cues.length) return;
+    state.rawCues = cues;
+    applyTextOptions();
+    state.trackLabel = 'local captions';
+    state.quality = 'exact';
+    state.stage = 'ready';
+    state.active = true;
+    if (!state.raf) tick();
+  }
+
+  async function startLocal(video) {
+    if (LOCAL.on) return;
+    const stream = typeof video.captureStream === 'function' ? video.captureStream()
+      : (typeof video.mozCaptureStream === 'function' ? video.mozCaptureStream() : null);
+    if (!stream || !stream.getAudioTracks().length) {
+      state.stage = 'local-no-audio';
+      return;
+    }
+    LOCAL.on = true;
+    LOCAL.stream = stream;
+    LOCAL.words = [];
+    state.localForVideo = true;
+
+    // Record the element's own audio track in short, self-contained segments. A single recorder with
+    // timeslice gives fragments that only the first of which carries the container header, and
+    // decodeAudioData rejects those ("Unable to decode audio data"); one recorder per segment is
+    // always decodable.
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+
+    function sendBlob(blob, startedAtMs) {
+      blob.arrayBuffer().then(function (buf) {
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        const CHUNK = 0x8000;
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+        }
+        chrome.runtime.sendMessage({
+          source: 'wp-content',
+          type: 'wp:whisper-blob',
+          b64: btoa(bin),
+          atMs: startedAtMs
+        }, function () { void chrome.runtime.lastError; });
+      }).catch(function () { /* ignore */ });
+    }
+
+    function recordSegment() {
+      if (!LOCAL.on || !LOCAL.stream) return;
+      const video = state.video;
+      if (!video || video.paused) { LOCAL.wantSeg = true; return; }
+      LOCAL.wantSeg = false;
+      const rec = new MediaRecorder(new MediaStream(LOCAL.stream.getAudioTracks()), { mimeType: mime, audioBitsPerSecond: 32000 });
+      const startedAt = Math.round((video.currentTime || 0) * 1000);
+      LOCAL.rec = rec;
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) sendBlob(e.data, startedAt); };
+      rec.onstop = function () { if (LOCAL.on) recordSegment(); };
+      try { rec.start(); } catch (e) { return; }
+      LOCAL.segTimer = setTimeout(function () {
+        try { if (rec.state === 'recording') rec.stop(); } catch (e) { /* ignore */ }
+      }, 6000);
+    }
+    LOCAL.recordSegment = recordSegment;
+    recordSegment();
+
+    // follow the player: no point transcribing a paused video
+    LOCAL.onPlay = function () { if (LOCAL.wantSeg && LOCAL.on) recordSegment(); };
+    LOCAL.onPause = function () { LOCAL.wantSeg = true; };
+    video.addEventListener('play', LOCAL.onPlay);
+    video.addEventListener('pause', LOCAL.onPause);
+
+    state.stage = 'local-loading';
+    chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-load' }, function (res) {
+      void chrome.runtime.lastError;
+      if (res && res.ok) state.stage = 'local-listening';
+    });
+  }
+
+  function rememberNoCaptions(videoId, none) {
+    if (!videoId) return;
+    if (none) state.noCaptions[videoId] = Date.now();
+    else delete state.noCaptions[videoId];
+    const now = Date.now();
+    for (const id of Object.keys(state.noCaptions)) {
+      if (now - state.noCaptions[id] > NO_CAPS_TTL_MS) delete state.noCaptions[id];
+    }
+    const obj = {};
+    obj[NO_CAPS_KEY] = state.noCaptions;
+    chrome.storage.local.set(obj);
+  }
+
+  function knownNoCaptions(videoId) {
+    if (!videoId) return false;
+    const at = state.noCaptions[videoId];
+    if (!at) return false;
+    if (Date.now() - at > NO_CAPS_TTL_MS) { delete state.noCaptions[videoId]; return false; }
+    return true;
+  }
+
   function findVideo() {
     const v = document.querySelector('video.html5-main-video') ||
       document.querySelector('#movie_player video') ||
@@ -559,6 +737,21 @@
       return;
     }
     state.videoId = vid;
+    if (!state.forceLoad && knownNoCaptions(vid)) {
+      // this video had no captions last time: leave it alone, but say why instead of showing nothing
+      state.stage = 'no-captions';
+      state.active = false;
+      hideNative(false);
+      return;
+    }
+    if (localWanted()) {
+      stopLocal();
+      startLocal(video);
+      state.videoId = vid;
+      state.active = true;
+      state.stage = 'local-loading';
+      return;
+    }
     state.loadToken++;
     const token = state.loadToken;
     state.stage = 'loading';
@@ -573,9 +766,15 @@
       state.stage = result.stage || 'no-captions';
       state.active = false;
       hideNative(false);
+      // Only remember a verdict that means "this video has no caption tracks". A silent bridge or a
+      // failed fetch is a transient problem and must not bury the video for a month.
+      const definitive = result.stage === 'no-caption-tracks' || result.stage === 'no-captions';
+      if (definitive) rememberNoCaptions(vid, true);
       return;
     }
+    rememberNoCaptions(vid, false);
     state.rawCues = result.cues;
+    state.forceLoad = false;
     applyTextOptions();
     state.trackLabel = result.track || '';
     state.quality = result.quality || 'estimated';
@@ -588,6 +787,12 @@
   }
 
   function deactivate(reason) {
+    if (LOCAL.on) {
+      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-flush' }, function () {
+        void chrome.runtime.lastError;
+      });
+      stopLocal();
+    }
     state.loadToken++;
     state.active = false;
     state.timeline = null;
@@ -609,8 +814,9 @@
   /* ---------------------------------------------------------------- style + net */
 
   function readStyle(cb) {
-    chrome.storage.local.get([STYLE_KEY], function (data) {
+    chrome.storage.local.get([STYLE_KEY, NO_CAPS_KEY], function (data) {
       state.style = D.withDefaults(data && data[STYLE_KEY]);
+      state.noCaptions = (data && data[NO_CAPS_KEY]) || {};
       cb && cb();
     });
   }
@@ -774,6 +980,12 @@
       });
       return true;
     }
+    if (msg.type === 'wp:whisper-words' && msg.words) {
+      LOCAL.words = LOCAL.words.concat(msg.words);
+      rebuildFromLocalWords();
+      respond({ ok: true });
+      return true;
+    }
     if (msg.type === 'wp:snapshot') {
       respond(buildSnapshot());
       return true;
@@ -786,6 +998,8 @@
       return true;
     }
     if (msg.type === 'wp:reload') {
+      state.forceLoad = true;
+      rememberNoCaptions(state.videoId, false);
       deactivate('reloading');
       sync('popup-reload').then(function () {
         respond({ ok: true, cues: state.cues.length, stage: state.stage });

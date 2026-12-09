@@ -480,3 +480,11 @@ h1 {
 .preview-stage { position: absolute; transform-origin: top left; pointer-events: none; }
 
 .preview.empty { min-height: 68px; }
+
+.local-status{margin:6px 0 2px;padding:7px 9px;border-radius:9px;font-size:10.5px;line-height:1.35;color:#ffd77a;background:rgba(255,212,0,.08);border:1px solid rgba(255,212,0,.25)}
+
+.nsfw-only input[type=color]{margin-left:auto;width:34px;height:22px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+.nsfw-only[hidden]{display:none}
+
+.local-note{margin:4px 0 2px;padding:0 2px;font-size:10px;line-height:1.4;color:#8b95a8}
+.local-note[hidden]{display:none}

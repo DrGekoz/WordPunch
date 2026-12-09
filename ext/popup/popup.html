@@ -132,6 +132,13 @@
     <label class="chip wide"><input type="checkbox" id="hideUpcoming" /><span class="box"></span><span class="glyph">▤</span><span>Hide upcoming words</span></label>
     <label class="chip wide"><input type="checkbox" id="showSoundTags" /><span class="box"></span><span class="glyph">♪</span><span>Accessibility captions (show [tags])</span></label>
     <label class="chip wide"><input type="checkbox" id="breakOnCapital" /><span class="box"></span><span class="glyph">A</span><span>New line on capital letters</span></label>
+    <label class="chip wide"><input type="checkbox" id="localCaptions" /><span class="box"></span><span class="glyph">◆</span><span>Local captions (Whisper, overrides YouTube)</span></label>
+    <div class="local-status" id="localStatus" hidden></div>
+    <div class="local-note" id="localNote" hidden>Local captions are timed from the audio itself, word by word, so they stay in sync better than YouTube's auto-generated captions.</div>
+    <label class="chip wide nsfw-only" id="nsfwColourRow" hidden>
+      <span class="glyph">◉</span><span>NSFW word highlight</span>
+      <input type="color" id="nsfwHighlight" value="#FF2D2D" />
+    </label>
   </section>
 
   <footer class="foot">

@@ -145,6 +145,10 @@
     $('hideUpcoming').checked = !!s.hideUpcoming;
     $('showSoundTags').checked = !!s.showSoundTags;
     $('breakOnCapital').checked = s.breakOnCapital !== false;
+    $('localCaptions').checked = !!s.localCaptions;
+    $('nsfwHighlight').value = s.nsfwHighlight || '#FF2D2D';
+    $('nsfwColourRow').hidden = !s.localCaptions;
+    $('localNote').hidden = !s.localCaptions;
 
     document.querySelectorAll('.preset').forEach(function (el) {
       el.classList.toggle('active', el.dataset.preset === s.preset);
@@ -514,6 +518,13 @@
     paintSync();
   }
 
+  function showLocalStatus(text) {
+    const el = $('localStatus');
+    if (!el) return;
+    el.hidden = !text;
+    el.textContent = text || '';
+  }
+
   function paintSync() {
     const anim = state.style.animation || 'karaoke';
     const meta = (D.ANIMATIONS || []).filter(function (a) { return a.id === anim; })[0];
@@ -582,6 +593,23 @@
     $('hideUpcoming').addEventListener('change', function (e) { setStyle({ hideUpcoming: e.target.checked }); });
     $('showSoundTags').addEventListener('change', function (e) { setStyle({ showSoundTags: e.target.checked }, true); });
     $('breakOnCapital').addEventListener('change', function (e) { setStyle({ breakOnCapital: e.target.checked }, true); });
+    $('nsfwHighlight').addEventListener('input', function (e) { setStyle({ nsfwHighlight: e.target.value }); });
+    $('localCaptions').addEventListener('change', function (e) {
+      $('nsfwColourRow').hidden = !e.target.checked;
+      $('localNote').hidden = !e.target.checked;
+      setStyle({ localCaptions: e.target.checked }, true);
+      showLocalStatus(e.target.checked ? 'Preparing local captions...' : 'Local captions off');
+    });
+    chrome.runtime.onMessage.addListener(function (msg) {
+      if (!msg || msg.source !== 'wp-offscreen') return;
+      if (msg.type === 'wp:whisper-progress' && msg.total) {
+        showLocalStatus('Downloading model ' + msg.pct + '% (' + Math.round(msg.total / 1048576) + ' MB)');
+      } else if (msg.type === 'wp:whisper-ready') {
+        showLocalStatus('Model ready - listening to the video');
+      } else if (msg.type === 'wp:whisper-error') {
+        showLocalStatus('Local captions error: ' + String(msg.error).slice(0, 80));
+      }
+    });
 
     $('animation').addEventListener('change', function (e) { setStyle({ animation: e.target.value }); });
 
