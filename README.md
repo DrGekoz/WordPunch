@@ -1,0 +1,59 @@
+# WordPunch
+
+Kinetic, word-level animated subtitles for YouTube. They style themselves the moment a video
+starts — no button, no popup, no "load transcript" click.
+
+Opera GX / Chrome / Edge, Manifest V3, no build step.
+
+## What it does
+
+- **Applies itself.** Every `/watch` page and every Short gets WordPunch subtitles automatically.
+  If YouTube has no caption track, your native subtitles are left exactly as they were.
+- **Word-level sync.** Timings come from YouTube's own caption track (`timedtext` `json3`), which
+  carries a per-word offset. Each word lights up as it is spoken.
+- **1,839 Google Fonts**, searchable, with favourites. The chosen face is downloaded once and
+  registered in memory, so it is ready before the first cue paints.
+- **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none.
+- **Lines shown: 1–4.** The active line is live; the next lines sit under it, dimmed.
+- **Separate switches** for videos and Shorts, plus `Alt+S` and a master switch.
+- **Auto-saved style** to `chrome.storage.local` and mirrored to `wordpunch-style.json` through a
+  local server on `127.0.0.1:8799`, which also serves a live editor page.
+
+## Install
+
+1. Run `WordPunch-Server.bat` (or the Start Menu shortcut) to start the local style server.
+2. Open `opera://extensions`, turn on **Developer mode**, click **Load unpacked**, choose the `ext`
+   folder in this repo.
+3. Open any YouTube video.
+
+## Layout
+
+```
+ext/                the extension (load this folder unpacked)
+  manifest.json
+  src/page-bridge.js   MAIN-world: captures YouTube's player response
+  src/captions.js      json3 / srv3 / panel parsing, cue grouping, timeline
+  src/fonts.js         Google Fonts download + FontFace registration
+  src/content.js       overlay renderer + controller
+  src/background.js    storage <-> local server mirror
+  src/defaults.js      defaults, presets, animation list
+  popup/               popup UI
+  data/google-fonts.json  bundled catalogue (1,839 latin families)
+server/             localhost style server + editor page
+tests/              node tests for the pure logic (node tests/run_tests.mjs)
+tools/              icon generator
+```
+
+## Notes
+
+- Style lives in `%LOCALAPPDATA%\WordPunch\wordpunch-style.json`; the server is the only thing that
+  writes it.
+- Fonts come from `fonts.googleapis.com` / `fonts.gstatic.com`. Nothing else leaves the machine.
+  No analytics, no accounts, no remote code.
+- `Alt+S` toggles WordPunch on the current page.
+
+## Tests
+
+```
+node tests/run_tests.mjs
+```

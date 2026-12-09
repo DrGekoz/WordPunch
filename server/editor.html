@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>WordPunch — style editor</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#141822; --panel2:#1b2130; --line:#262d3d; --text:#e9edf6;
+    --muted:#8b95a8; --accent:#ffd400; --accent2:#ff7a45;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 15% -10%,#1a2233,#0b0d12 60%);
+       color:var(--text);font:14px/1.4 "Segoe UI",system-ui,sans-serif;min-height:100vh}
+  header{display:flex;align-items:center;gap:12px;padding:18px 24px;border-bottom:1px solid var(--line)}
+  .mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-weight:900;font-size:21px;
+        color:#1a1206;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 20px rgba(255,140,40,.35)}
+  h1{margin:0;font-size:17px;letter-spacing:.4px}
+  .sub{color:var(--muted);font-size:11px;letter-spacing:.6px;text-transform:uppercase}
+  .spacer{flex:1}
+  .pill{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+  .pill b{color:var(--accent)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;padding:18px 24px 40px;max-width:1400px;margin:0 auto}
+  @media (max-width:980px){main{grid-template-columns:1fr}}
+  .stage{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;
+         background:
+           radial-gradient(120% 80% at 25% 0%,rgba(90,130,255,.20),transparent 60%),
+           radial-gradient(90% 70% at 85% 100%,rgba(255,120,60,.18),transparent 60%),
+           linear-gradient(160deg,#12161f,#080a0e 70%);
+         min-height:420px;display:grid;place-items:center;padding:24px}
+  .stage .hint{position:absolute;top:10px;left:12px;font-size:11px;color:var(--muted)}
+  .stage .bottom{position:absolute;left:0;right:0;display:flex;justify-content:center;padding:0 5%}
+  .wp-block{display:inline-block;max-width:100%;text-align:center}
+  .wp-line{display:block;white-space:pre-wrap;overflow-wrap:break-word;margin:.08em 0;-webkit-font-smoothing:antialiased}
+  .wp-line.idle{opacity:.5;filter:saturate(.75)}
+  .wp-w{display:inline-block;transition:color var(--anim,180ms) ease,transform var(--anim,180ms) cubic-bezier(.2,.8,.2,1),opacity var(--anim,180ms) linear;transform-origin:50% 80%}
+  .wp-w.cur{color:var(--accentc,#ffd400);transform:scale(1.09) translateY(-2px)}
+  .wp-w.hid{opacity:0}
+  @keyframes kpop{0%{transform:scale(.8);opacity:0}60%{transform:scale(1.07);opacity:1}100%{transform:none;opacity:1}}
+  @keyframes kslide{0%{transform:translateY(26px);opacity:0}100%{transform:none;opacity:1}}
+  @keyframes kbounce{0%{transform:translateY(30px) scale(.92);opacity:0}55%{transform:translateY(-7px) scale(1.04);opacity:1}100%{transform:none;opacity:1}}
+  @keyframes kfade{0%{opacity:0}100%{opacity:1}}
+  .in-pop{animation:kpop var(--anim,180ms) cubic-bezier(.175,.885,.32,1.275) both}
+  .in-slide{animation:kslide var(--anim,180ms) ease-out both}
+  .in-bounce{animation:kbounce var(--anim,180ms) cubic-bezier(.2,1.4,.4,1) both}
+  .in-fade{animation:kfade var(--anim,180ms) linear both}
+  aside{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .grp{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}
+  .grp:last-child{border:0;margin:0;padding:0}
+  .lbl{font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);margin-bottom:8px;display:flex;justify-content:space-between}
+  .lbl b{color:var(--accent);text-transform:none;letter-spacing:0}
+  select,input[type=search]{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+      border-radius:8px;padding:7px 9px;font-size:12.5px;outline:none;margin-bottom:8px}
+  select:focus,input[type=search]:focus{border-color:var(--accent)}
+  .rows{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .rows label{flex:0 0 104px;font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between}
+  .rows label b{color:var(--text)}
+  .rows input[type=range]{flex:1;accent-color:var(--accent)}
+  .colors{display:flex;gap:10px;margin-top:6px}
+  .colors label{flex:1;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+  .colors input[type=color]{width:100%;height:26px;border:1px solid var(--line);border-radius:6px;background:none;padding:0;cursor:pointer}
+  .presets{display:flex;flex-wrap:wrap;gap:6px}
+  .presets button{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;
+      padding:6px 10px;font-size:12px;cursor:pointer}
+  .presets button:hover{border-color:rgba(255,212,0,.55)}
+  .presets button.on{border-color:var(--accent);color:var(--accent);background:rgba(255,212,0,.08)}
+  .fonts{max-height:190px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0f131a}
+  .fonts div{display:flex;justify-content:space-between;gap:8px;padding:6px 9px;font-size:12.5px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.03)}
+  .fonts div:hover{background:rgba(255,212,0,.07)}
+  .fonts div.on{background:rgba(255,212,0,.13);color:var(--accent)}
+  .fonts span{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .chk{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:6px}
+  .chk input{accent-color:var(--accent)}
+  .save{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--muted);margin-top:12px}
+  .save a{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">W</div>
+  <div>
+    <h1>WordPunch style editor</h1>
+    <div class="sub">saved to wordpunch-style.json · applies to open videos</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="pill" id="serverPill">connecting…</div>
+</header>
+
+<main>
+  <section class="stage" id="stage">
+    <div class="hint">live preview — sample line cycles the way a real cue does</div>
+    <div class="bottom" id="stageBottom">
+      <div class="wp-block" id="stageBlock"></div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="grp">
+      <div class="lbl">Presets</div>
+      <div class="presets" id="presets"></div>
+    </div>
+
+    <div class="grp">
+      <div class="lbl">Font <b id="fontName">Montserrat</b></div>
+      <input type="search" id="fontSearch" placeholder="Search 1,800+ fonts…" />
+      <div class="fonts" id="fonts"></div>
+    </div>
+
+    <div class="grp">
+      <div class="lbl">Animation</div>
+      <select id="animation"></select>
+      <div class="rows"><label>Speed <b id="animVal"></b></label><input type="range" id="animMs" min="40" max="600" step="10"></div>
+      <div class="rows"><label>Lines <b id="linesVal"></b></label><input type="range" id="linesShown" min="1" max="4" step="1"></div>
+    </div>
+
+    <div class="grp">
+      <div class="lbl">Text</div>
+      <div class="rows"><label>Size <b id="sizeVal"></b></label><input type="range" id="fontSize" min="16" max="110" step="1"></div>
+      <div class="rows"><label>Weight <b id="weightVal"></b></label><input type="range" id="fontWeight" min="300" max="900" step="100"></div>
+      <div class="rows"><label>Outline <b id="outlineVal"></b></label><input type="range" id="outlineWidth" min="0" max="8" step="1"></div>
+      <div class="rows"><label>Bottom <b id="bottomVal"></b></label><input type="range" id="positionBottom" min="0" max="45" step="1"></div>
+      <div class="colors">
+        <label>Text<input type="color" id="color"></label>
+        <label>Outline<input type="color" id="outlineColor"></label>
+        <label>Accent<input type="color" id="accentColor"></label>
+      </div>
+      <label class="chk"><input type="checkbox" id="uppercase"> UPPERCASE</label>
+    </div>
+
+    <div class="save">
+      <span id="saveState">loaded</span>
+      <a href="http://127.0.0.1:8799/status" target="_blank" rel="noreferrer">status.json</a>
+    </div>
+  </aside>
+</main>
+
+<script>
+const DEFAULTS = {
+  enabled:true, videosOn:true, shortsOn:true, preset:'action', fontFamily:'Montserrat', fontWeight:900,
+  fontSize:52, color:'#FFFFFF', outlineWidth:3, outlineColor:'#000000', shadowIntensity:.55,
+  backgroundColor:'transparent', padding:0, borderRadius:0, letterSpacing:0, lineHeight:1.15,
+  positionBottom:12, animation:'karaoke', animMs:180, accentColor:'#FFD400', uppercase:true,
+  linesShown:2, langPref:'auto'
+};
+const PRESETS = {
+  action:{label:'Action',fontFamily:'Montserrat',fontWeight:900,fontSize:54,color:'#FFFFFF',outlineWidth:4,outlineColor:'#000000',accentColor:'#FFD400',animation:'karaoke',uppercase:true,shadowIntensity:.6,letterSpacing:0,positionBottom:12},
+  neon:{label:'Neon',fontFamily:'Poppins',fontWeight:800,fontSize:50,color:'#E9FBFF',outlineWidth:2,outlineColor:'#00E0FF',accentColor:'#FF2FD0',animation:'karaoke',uppercase:true,shadowIntensity:.85,letterSpacing:1,positionBottom:12},
+  bold:{label:'Bold',fontFamily:'Bebas Neue',fontWeight:400,fontSize:64,color:'#FFFFFF',outlineWidth:4,outlineColor:'#000000',accentColor:'#FF3B30',animation:'pop',uppercase:true,shadowIntensity:.5,letterSpacing:1,positionBottom:14},
+  minimal:{label:'Minimal',fontFamily:'Inter',fontWeight:600,fontSize:34,color:'#FFFFFF',outlineWidth:0,outlineColor:'transparent',accentColor:'#FFFFFF',animation:'fade',uppercase:false,shadowIntensity:.35,letterSpacing:0,positionBottom:8},
+  cinematic:{label:'Cinematic',fontFamily:'Playfair Display',fontWeight:700,fontSize:44,color:'#F5EFE0',outlineWidth:1,outlineColor:'#000000',accentColor:'#D9B26A',animation:'reveal',uppercase:false,shadowIntensity:.7,letterSpacing:0,positionBottom:10},
+  terminal:{label:'Terminal',fontFamily:'Roboto Mono',fontWeight:700,fontSize:36,color:'#B6FFB6',outlineWidth:0,outlineColor:'transparent',accentColor:'#00FF41',animation:'typewriter',uppercase:false,shadowIntensity:.8,letterSpacing:0,positionBottom:10}
+};
+const ANIMS = ['karaoke','reveal','typewriter','pop','slide','bounce','fade','none'];
+const SAMPLE = [
+  ['THIS','IS','WHAT','YOUR','SUBTITLES','LOOK','LIKE'],
+  ['THE','WORDS','PUNCH','IN','ON','THE','BEAT'],
+  ['EVERY','CUE','LANDS','ON','TIME'],
+  ['STYLE','SAVED','TO','LOCALHOST']
+];
+
+let style = {...DEFAULTS};
+let fonts = [];
+let saveTimer = 0, cycle = null, wordIdx = 0, lineIdx = 0;
+const $ = id => document.getElementById(id);
+
+function cssFor(s){
+  const w = Math.max(0, s.outlineWidth||0);
+  const parts = [];
+  if (w>0){
+    const steps = w>=3?8:4;
+    for(let i=0;i<steps;i++){
+      const a = Math.PI*2*i/steps;
+      parts.push((Math.cos(a)*w).toFixed(2)+'px '+(Math.sin(a)*w).toFixed(2)+'px 0 '+s.outlineColor);
+    }
+  }
+  parts.push('0 4px 14px rgba(0,0,0,'+(s.shadowIntensity??.55)+')');
+  return [
+    'font-family:"'+s.fontFamily+'",sans-serif',
+    'font-size:'+s.fontSize+'px',
+    'font-weight:'+s.fontWeight,
+    'color:'+s.color,
+    'letter-spacing:'+(s.letterSpacing||0)+'px',
+    'line-height:'+(s.lineHeight||1.15),
+    'text-transform:'+(s.uppercase?'uppercase':'none'),
+    'text-shadow:'+parts.join(',')
+  ].join(';');
+}
+
+const fontLoaded = new Set();
+function loadFont(family, weight){
+  const key = family+':'+weight;
+  if (fontLoaded.has(key)) return;
+  const link = document.createElement('link');
+  link.rel='stylesheet';
+  link.href='https://fonts.googleapis.com/css2?family='+encodeURIComponent(family).replace(/%20/g,'+')+':wght@'+weight+'&display=swap';
+  link.onload=()=>{ document.fonts.load(weight+' 40px "'+family+'"').then(()=>{ fontLoaded.add(key); renderPreview(); }); };
+  document.head.appendChild(link);
+}
+
+function renderPreview(){
+  const block = $('stageBlock');
+  block.innerHTML='';
+  const lines = Math.max(1, Math.min(4, style.linesShown||1));
+  const anim = style.animation;
+  const cls = anim==='pop'?'in-pop':anim==='slide'?'in-slide':anim==='bounce'?'in-bounce':'in-fade';
+  for(let k=0;k<lines;k++){
+    const words = SAMPLE[(lineIdx+k)%SAMPLE.length];
+    const line = document.createElement('div');
+    line.className = 'wp-line'+(k===0?' '+cls:' idle');
+    line.style.cssText = cssFor(style);
+    line.style.setProperty('--anim',(style.animMs||180)+'ms');
+    line.style.setProperty('--accentc',style.accentColor);
+    words.forEach((w,i)=>{
+      const sp=document.createElement('span');
+      sp.className='wp-w'+(k===0&&i===0?' cur':'');
+      sp.textContent=w;
+      line.appendChild(sp);
+      if(i<words.length-1) line.appendChild(document.createTextNode(' '));
+    });
+    block.appendChild(line);
+  }
+  const stage = $('stage');
+  stage.style.setProperty('--anim',(style.animMs||180)+'ms');
+  $('stageBottom').style.bottom = (style.positionBottom||0)+'%';
+  startCycle();
+}
+
+function startCycle(){
+  clearInterval(cycle);
+  wordIdx = 0;
+  cycle = setInterval(()=>{
+    const line = $('stageBlock').querySelector('.wp-line');
+    if(!line) return;
+    const words = line.querySelectorAll('.wp-w');
+    if(!words.length) return;
+    words.forEach(w=>w.classList.remove('cur'));
+    wordIdx++;
+    if(wordIdx >= words.length){
+      wordIdx = 0;
+      lineIdx++;
+      renderPreview();
+      return;
+    }
+    const anim = style.animation;
+    if(anim==='reveal'||anim==='typewriter'){
+      words.forEach((w,i)=>w.classList.toggle('hid', i>wordIdx));
+    }
+    words[wordIdx].classList.add('cur');
+  }, Math.max(170,(style.animMs||180)*2.2));
+}
+
+function syncControls(){
+  $('fontName').textContent = style.fontFamily;
+  $('animation').value = style.animation;
+  $('animVal').textContent = style.animMs+'ms';
+  $('linesVal').textContent = style.linesShown;
+  $('sizeVal').textContent = style.fontSize+'px';
+  $('weightVal').textContent = style.fontWeight;
+  $('outlineVal').textContent = style.outlineWidth+'px';
+  $('bottomVal').textContent = style.positionBottom+'%';
+  $('fontSize').value = style.fontSize;
+  $('fontWeight').value = style.fontWeight;
+  $('outlineWidth').value = style.outlineWidth;
+  $('positionBottom').value = style.positionBottom;
+  $('animMs').value = style.animMs;
+  $('linesShown').value = style.linesShown;
+  $('color').value = style.color.length===7?style.color:'#ffffff';
+  $('outlineColor').value = (style.outlineColor||'#000000').length===7?style.outlineColor:'#000000';
+  $('accentColor').value = (style.accentColor||'#ffd400').length===7?style.accentColor:'#ffd400';
+  $('uppercase').checked = !!style.uppercase;
+  document.querySelectorAll('#presets button').forEach(b=>b.classList.toggle('on', b.dataset.p===style.preset));
+}
+
+function save(now){
+  clearTimeout(saveTimer);
+  const run = async ()=>{
+    $('saveState').textContent='saving…';
+    try{
+      const r = await fetch('/style',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({style, updatedAt:Date.now()})});
+      const j = await r.json();
+      $('saveState').textContent = j.ok ? 'saved '+new Date().toLocaleTimeString() : 'save failed';
+    }catch(e){ $('saveState').textContent='server offline'; }
+  };
+  if(now) run(); else saveTimer=setTimeout(run,250);
+}
+
+function renderFonts(){
+  const q = $('fontSearch').value.trim().toLowerCase();
+  const list = $('fonts');
+  list.innerHTML='';
+  const rows = fonts.filter(f=>!q||f.f.toLowerCase().includes(q)).slice(0,120);
+  if(!rows.length){ list.innerHTML='<div style="padding:12px;text-align:center;color:#8b95a8">no match</div>'; return; }
+  rows.forEach(f=>{
+    const row=document.createElement('div');
+    row.className = f.f===style.fontFamily?'on':'';
+    row.innerHTML = '<span style="font-size:12.5px">'+f.f+'</span><span>'+f.c+'</span>';
+    row.onclick=()=>{ style.fontFamily=f.f; style.preset='custom'; loadFont(f.f,style.fontWeight); syncControls(); renderPreview(); save(true); renderFonts(); };
+    list.appendChild(row);
+  });
+}
+
+async function boot(){
+  try{
+    const [s,f] = await Promise.all([fetch('/style').then(r=>r.json()), fetch('/fonts.json').then(r=>r.json())]);
+    style = {...DEFAULTS, ...(s.style||{})};
+    fonts = f;
+    $('serverPill').innerHTML = 'saved file: <b>'+(s.updatedAt?new Date(s.updatedAt).toLocaleString():'new')+'</b>';
+  }catch(e){
+    $('serverPill').textContent='server offline — retrying';
+  }
+
+  Object.entries(PRESETS).forEach(([k,p])=>{
+    const b=document.createElement('button');
+    b.textContent=p.label; b.dataset.p=k;
+    b.onclick=()=>{ const {label,...rest}=p; style={...style,...rest,preset:k}; loadFont(style.fontFamily,style.fontWeight); syncControls(); renderPreview(); save(true); };
+    $('presets').appendChild(b);
+  });
+  ANIMS.forEach(a=>{ const o=document.createElement('option'); o.value=a; o.textContent=a; $('animation').appendChild(o); });
+
+  $('fontSearch').oninput = renderFonts;
+  $('animation').onchange = e=>{ style.animation=e.target.value; renderPreview(); save(); };
+  [['fontSize','fontSize'],['fontWeight','fontWeight'],['outlineWidth','outlineWidth'],
+   ['positionBottom','positionBottom'],['animMs','animMs'],['linesShown','linesShown']].forEach(([id,key])=>{
+    $(id).oninput = e=>{ style[key]=Number(e.target.value); syncControls(); renderPreview(); save(); };
+  });
+  ['color','outlineColor','accentColor'].forEach(id=>{
+    $(id).oninput = e=>{ style[id]=e.target.value; renderPreview(); save(); };
+  });
+  $('uppercase').onchange = e=>{ style.uppercase=e.target.checked; renderPreview(); save(); };
+
+  loadFont(style.fontFamily, style.fontWeight);
+  syncControls(); renderFonts(); renderPreview();
+  setInterval(async()=>{ try{ await fetch('/health'); $('serverPill').innerHTML='saved file: <b>'+new Date().toLocaleTimeString()+'</b>'; }catch(e){ $('serverPill').textContent='server offline'; } }, 15000);
+}
+boot();
+</script>
+</body>
+</html>

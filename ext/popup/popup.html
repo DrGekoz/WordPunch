@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>WordPunch</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="head">
+    <div class="brand">
+      <span class="mark">W</span>
+      <div>
+        <h1>WordPunch</h1>
+        <p class="sub">Kinetic YouTube subtitles</p>
+      </div>
+    </div>
+    <label class="switch" title="Master switch (Alt+S)">
+      <input type="checkbox" id="enabled" />
+      <span class="track"></span>
+    </label>
+  </header>
+
+  <section class="status" id="statusCard">
+    <div class="status-row">
+      <span class="dot" id="dot"></span>
+      <span id="statusText">Checking video…</span>
+      <button id="reload" class="mini" title="Reload subtitles for this video">Reload</button>
+    </div>
+    <div class="status-meta" id="statusMeta"></div>
+  </section>
+
+  <section class="row two">
+    <label class="chip"><input type="checkbox" id="videosOn" /><span>Videos</span></label>
+    <label class="chip"><input type="checkbox" id="shortsOn" /><span>Shorts</span></label>
+  </section>
+
+  <section class="preview-wrap">
+    <div class="preview" id="preview">
+      <div class="wp-block" id="previewBlock"></div>
+    </div>
+    <div class="preview-label">Live preview</div>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><span>Presets</span></div>
+    <div class="presets" id="presets"></div>
+  </section>
+
+  <section class="block">
+    <div class="block-head">
+      <span>Font</span>
+      <span class="muted" id="fontCurrent">Montserrat</span>
+    </div>
+    <div class="font-search">
+      <input type="search" id="fontSearch" placeholder="Search 1,800+ Google fonts…" autocomplete="off" />
+      <button id="favToggle" class="star" title="Favourite this font">☆</button>
+    </div>
+    <div class="font-list" id="fontList"></div>
+  </section>
+
+  <section class="block">
+    <div class="block-head">
+      <span>Language</span>
+      <span class="muted" id="langCurrent">Auto</span>
+    </div>
+    <select id="langPref" class="select"></select>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><span>Animation</span></div>
+    <select id="animation" class="select"></select>
+    <div class="slider">
+      <label>Speed <b id="animMsVal"></b></label>
+      <input type="range" id="animMs" min="40" max="600" step="10" />
+    </div>
+    <div class="slider">
+      <label>Lines shown <b id="linesShownVal"></b></label>
+      <input type="range" id="linesShown" min="1" max="4" step="1" />
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="block-head"><span>Text</span></div>
+    <div class="slider">
+      <label>Size <b id="fontSizeVal"></b></label>
+      <input type="range" id="fontSize" min="16" max="110" step="1" />
+    </div>
+    <div class="slider">
+      <label>Weight <b id="fontWeightVal"></b></label>
+      <input type="range" id="fontWeight" min="300" max="900" step="100" />
+    </div>
+    <div class="slider">
+      <label>Outline <b id="outlineWidthVal"></b></label>
+      <input type="range" id="outlineWidth" min="0" max="8" step="1" />
+    </div>
+    <div class="slider">
+      <label>Bottom <b id="positionBottomVal"></b></label>
+      <input type="range" id="positionBottom" min="0" max="45" step="1" />
+    </div>
+    <div class="colors">
+      <label>Text <input type="color" id="color" /></label>
+      <label>Outline <input type="color" id="outlineColor" /></label>
+      <label>Accent <input type="color" id="accentColor" /></label>
+    </div>
+    <label class="chip wide"><input type="checkbox" id="uppercase" /><span>UPPERCASE</span></label>
+  </section>
+
+  <footer class="foot">
+    <span id="saveState">Auto-saved</span>
+    <a href="http://127.0.0.1:8799" target="_blank" rel="noreferrer">Open editor</a>
+  </footer>
+
+  <script src="../src/defaults.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

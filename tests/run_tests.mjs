@@ -1,0 +1,201 @@
+/* WordPunch unit tests — pure caption/font logic, no browser needed.
+ * Run: node tests/run_tests.mjs
+ */
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ext = path.resolve(here, '..', 'ext');
+
+function load(rel) {
+  const src = fs.readFileSync(path.join(ext, rel), 'utf8');
+  vm.runInThisContext(src, { filename: rel });
+}
+
+load('src/captions.js');
+load('src/fonts.js');
+
+const C = globalThis.WordPunchCaptions;
+const F = globalThis.WordPunchFonts;
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+function check(name, fn) {
+  try {
+    fn();
+    pass++;
+    console.log('  ok   ' + name);
+  } catch (err) {
+    fail++;
+    failures.push(name + ' :: ' + err.message);
+    console.log('  FAIL ' + name + ' :: ' + err.message);
+  }
+}
+
+function eq(actual, expected, label) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) throw new Error((label || 'value') + ' expected ' + e + ' got ' + a);
+}
+function ok(cond, label) {
+  if (!cond) throw new Error(label || 'expected truthy');
+}
+
+/* ------------------------------------------------------------------ json3 */
+
+const bytes = (s) => s;
+
+const json3 = {
+  events: [
+    { tStartMs: 1000, dDurationMs: 1200, segs: [
+      { utf8: 'Hello', tOffsetMs: 0 },
+      { utf8: ' there', tOffsetMs: 300 },
+      { utf8: ' mate.', tOffsetMs: 700 }
+    ] },
+    { tStartMs: 2400, dDurationMs: 900, segs: [
+      { utf8: 'How', tOffsetMs: 0 },
+      { utf8: ' are', tOffsetMs: 250 },
+      { utf8: ' you', tOffsetMs: 500 }
+    ] },
+    { tStartMs: 6000, dDurationMs: 800, segs: [{ utf8: 'Later on' }] }
+  ]
+};
+
+check('json3 keeps per-word offsets', () => {
+  const words = C.wordsFromJson3(json3);
+  eq(words.length, 7, 'word count');
+  eq(words[0].start, 1000, 'first word start');
+  eq(words[2].start, 1700, 'third word start');
+  eq(words[6].text, 'Later on', 'phrase preserved');
+});
+
+check('phrase expansion splits by character weight and stays ordered', () => {
+  const words = C.expandPhrases(C.wordsFromJson3(json3));
+  eq(words.length, 8, 'split count');
+  eq(words[6].text, 'Later', 'first half of phrase');
+  eq(words[7].text, 'on', 'second half of phrase');
+  for (let i = 0; i < words.length - 1; i++) {
+    ok(words[i].end <= words[i + 1].start + 1, 'word ' + i + ' overlaps next');
+    ok(words[i].end > words[i].start, 'word ' + i + ' has zero duration');
+  }
+});
+
+check('word spans are non-zero for every word', () => {
+  const words = C.expandPhrases(C.wordsFromJson3(json3));
+  words.forEach((w) => ok(w.end > w.start, 'zero span for ' + w.text));
+});
+
+/* ------------------------------------------------------------------ cues */
+
+check('grouping breaks on a sentence and on a long gap', () => {
+  const cues = C.buildFromJson3(json3);
+  eq(cues.length, 3, 'cue count');
+  eq(cues[0].text, 'Hello there mate.', 'first cue text');
+  eq(cues[0].start, 1000, 'first cue start');
+  eq(cues[1].text, 'How are you', 'second cue text');
+  eq(cues[2].text, 'Later on', 'third cue text');
+});
+
+check('cue word count never exceeds the cap', () => {
+  const events = [];
+  for (let i = 0; i < 40; i++) {
+    events.push({ tStartMs: i * 300, dDurationMs: 280, segs: [{ utf8: ' w' + i, tOffsetMs: 0 }] });
+  }
+  const cues = C.buildFromJson3({ events });
+  cues.forEach((c) => ok(c.words.length <= 9, 'cue has ' + c.words.length + ' words'));
+  ok(cues.length >= 5, 'expected several cues, got ' + cues.length);
+});
+
+check('empty transcript produces no cues', () => {
+  eq(C.buildFromJson3({ events: [] }), []);
+  eq(C.buildFromJson3(null), []);
+});
+
+/* --------------------------------------------------------------- timeline */
+
+check('timeline finds the cue under the playhead', () => {
+  const cues = C.buildFromJson3(json3);
+  const tl = new C.Timeline(cues);
+  eq(tl.indexAt(1000), 0, 'start of cue 1');
+  eq(tl.indexAt(1500), 0, 'middle of cue 1');
+  eq(tl.indexAt(2500), 1, 'cue 2');
+  eq(tl.indexAt(4200), -1, 'gap between cues');
+  eq(tl.indexAt(6200), 2, 'cue 3');
+  eq(tl.indexAt(900), -1, 'before the first cue');
+});
+
+check('timeline seeks backwards without losing sync', () => {
+  const cues = C.buildFromJson3(json3);
+  const tl = new C.Timeline(cues);
+  eq(tl.indexAt(6200), 2, 'forward');
+  eq(tl.indexAt(1200), 0, 'backward');
+  eq(tl.indexAt(6200), 2, 'forward again');
+});
+
+check('word index tracks the spoken word', () => {
+  const cues = C.buildFromJson3(json3);
+  const cue = cues[0];
+  eq(C.Timeline.wordIndexAt(cue, 900), -1, 'before start');
+  eq(C.Timeline.wordIndexAt(cue, cue.words[0].start), 0, 'first word');
+  eq(C.Timeline.wordIndexAt(cue, cue.words[2].start + 5), 2, 'third word');
+});
+
+check('word-level detection flags a real asr track', () => {
+  ok(C.Timeline.wordLevel(C.buildFromJson3(json3)), 'expected word-level');
+  const flat = [{ start: 0, end: 1000, words: [{ text: 'a b c', start: 0, end: 1000 }] }];
+  ok(!C.Timeline.wordLevel(flat), 'single-blob cue is not word-level');
+});
+
+/* -------------------------------------------------------- panel timestamps */
+
+check('panel timestamps parse hours/minutes/seconds', () => {
+  eq(C.parseTimestamp('0:05'), 5000, '0:05');
+  eq(C.parseTimestamp('1:02'), 62000, '1:02');
+  eq(C.parseTimestamp('1:02:03'), 3723000, '1:02:03');
+  eq(C.parseTimestamp(''), 0, 'empty');
+});
+
+/* -------------------------------------------------------------- font CSS */
+
+check('font css keeps the latin face and reads its weight', () => {
+  const css = [
+    "@font-face { font-family: 'Montserrat'; font-style: normal; font-weight: 400;",
+    "  src: url(https://fonts.gstatic.com/s/montserrat/v1/cyrillic.woff2) format('woff2');",
+    '  unicode-range: U+0400-045F, U+0490-0491; }',
+    "@font-face { font-family: 'Montserrat'; font-style: normal; font-weight: 900;",
+    "  src: url(https://fonts.gstatic.com/s/montserrat/v1/latin.woff2) format('woff2');",
+    '  unicode-range: U+0000-00FF, U+0131, U+2000-206F; }'
+  ].join('\n');
+  const faces = F.parseCss(css);
+  eq(faces.length, 1, 'latin faces only');
+  eq(faces[0].weight, '900', 'weight');
+  ok(faces[0].url.includes('latin.woff2'), 'url');
+});
+
+check('font css url encodes the family and weights', () => {
+  const url = F.cssUrl('Bebas Neue', [400, 700]);
+  ok(url.includes('Bebas+Neue'), 'family encoded: ' + url);
+  ok(url.includes('wght@400;700'), 'weights sorted: ' + url);
+});
+
+check('unavailable weights fall back to the nearest the family has', () => {
+  const known = [{ f: 'Bebas Neue', c: 'Display', w: [400], p: 1 }];
+  eq(F.weightsForFamily('Bebas Neue', [900], known), [400], 'nearest weight');
+  eq(F.weightsForFamily('Bebas Neue', [400, 700], known), [400], 'keeps available weight');
+  eq(F.weightsForFamily('Unknown Family', [900], known), [900], 'unknown family untouched');
+});
+
+/* ------------------------------------------------------------------ report */
+
+setTimeout(() => {
+  console.log('');
+  console.log(pass + ' passed, ' + fail + ' failed');
+  if (fail) {
+    failures.forEach((f) => console.log('  - ' + f));
+    process.exitCode = 1;
+  }
+}, 50);

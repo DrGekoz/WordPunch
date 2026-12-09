@@ -1,0 +1,61 @@
+/* WordPunch — service worker. Mirrors the style between chrome.storage and the local server. */
+const SERVER = 'http://127.0.0.1:8799';
+const KEY = 'wpStyle';
+
+async function postStyle(style) {
+  try {
+    await fetch(SERVER + '/style', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ style: style, updatedAt: style && style._updatedAt ? style._updatedAt : Date.now() })
+    });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function pullStyle() {
+  try {
+    const res = await fetch(SERVER + '/style', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.style) return null;
+    const local = await chrome.storage.local.get([KEY]);
+    const localAt = (local && local[KEY] && local[KEY]._updatedAt) || 0;
+    const remoteAt = data.updatedAt || 0;
+    if (remoteAt > localAt) {
+      const merged = Object.assign({}, data.style, { _updatedAt: remoteAt });
+      const obj = {};
+      obj[KEY] = merged;
+      await chrome.storage.local.set(obj);
+      return merged;
+    }
+    return (local && local[KEY]) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
+  if (!msg) return;
+  if (msg.type === 'wp:sync-style') {
+    postStyle(msg.style).then(function (ok) { respond({ ok: ok }); });
+    return true;
+  }
+  if (msg.type === 'wp:pull-style') {
+    pullStyle().then(function (style) { respond({ style: style }); });
+    return true;
+  }
+  if (msg.type === 'wp:server-status') {
+    fetch(SERVER + '/status', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { respond({ ok: true, status: j }); })
+      .catch(function () { respond({ ok: false }); });
+    return true;
+  }
+  return false;
+});
+
+chrome.runtime.onInstalled.addListener(function () { pullStyle(); });
+chrome.runtime.onStartup.addListener(function () { pullStyle(); });
