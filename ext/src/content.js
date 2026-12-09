@@ -306,7 +306,9 @@
     state.raf = requestAnimationFrame(tick);
     if (!state.active || !state.video || !state.timeline) return;
     const t = state.video.currentTime * 1000;
-    const idx = state.timeline.indexAt(t);
+    // pull the cue switch forward by half an animation so the first word lands on the beat
+    const cueLead = Math.round((state.style.animMs || 180) * 0.5);
+    const idx = state.timeline.indexAt(t + cueLead);
     if (idx === -1) {
       if (state.cueIndex !== -1) clearCue();
       return;
@@ -317,9 +319,14 @@
     }
     const cue = state.timeline.cues[idx];
     if (cue) {
+      // Word visuals are triggered a touch early so the animation LANDS on the beat rather than
+      // finishing after it. The lead tracks the animation length (80%, clamped to 80-400 ms).
+      const lead = Math.max(80, Math.min(400, Math.round((state.style.animMs || 180) * 0.8)));
+      const tLead = t + lead;
       const before = state.wordIndex;
-      if (C.Timeline.wordIndexAt(cue, t) < before) renderCue(idx);
-      paintWords(cue, t);
+      const wordNow = C.Timeline.wordIndexAt(cue, tLead);
+      if (wordNow < before) renderCue(idx);
+      paintWords(cue, tLead);
     }
   }
 

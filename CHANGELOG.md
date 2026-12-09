@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.3
+
+- **Fixed: real speech could be swallowed.** A lone `(` or `[` in an auto-generated track started a
+  tag buffer that consumed the rest of the cue, so spoken words vanished. The buffer is now capped at
+  three words and leftover brackets are trimmed instead of eating the word.
+- **Fixed: words landed ~0.3s late.** Word visuals (reveal, pop, slide, bounce, typewriter letters)
+  are now triggered ahead of the playhead — 80% of the animation length, clamped to 80-400ms — and the
+  cue switch is pulled forward by half an animation. Animations now finish on the beat instead of after it.
+- Verified on a 2h episode: 1,979 of 24,287 tokens filtered were all `>>`, `[music]`, `[cheering]`,
+  `[laughter]` or `[__]` — no spoken word removed.
+
 ## 1.0.2
 
 - Animations are now **per word**, not per line. Pop / slide / bounce trigger on every word as it is

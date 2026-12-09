@@ -31,17 +31,33 @@
     return words;
   }
 
-  /** Keep "[sighs heavily]" as one token instead of splitting it on the space. */
+  const TAG_BUFFER_MAX = 3; // a real tag is 1-3 words; anything longer is stray punctuation
+
+  /**
+   * Keep "[sighs heavily]" as one token instead of splitting it on the space.
+   * The buffer is deliberately capped: a lone "(" or "[" in an auto-generated track must never
+   * swallow the rest of the line, which reads as missing speech.
+   */
   function mergeTagParts(parts) {
     const out = [];
     let buffer = null;
+    let held = 0;
     for (const part of parts) {
       if (buffer) {
         buffer += ' ' + part;
-        if (/[\])]$/.test(part)) { out.push(buffer); buffer = null; }
+        held++;
+        if (/[\])]$/.test(part) || held >= TAG_BUFFER_MAX) {
+          out.push(buffer);
+          buffer = null;
+          held = 0;
+        }
         continue;
       }
-      if (/^[\[(]/.test(part) && !/[\])]$/.test(part)) { buffer = part; continue; }
+      if (/^[\[(]/.test(part) && !/[\])]$/.test(part)) {
+        buffer = part;
+        held = 1;
+        continue;
+      }
       out.push(part);
     }
     if (buffer) out.push(buffer);
@@ -254,7 +270,11 @@
         const tag = tagOf(text);
         if (!showTags) {
           if (tag) continue;
-          text = text.replace(/[\[(][^\])]{1,60}[\])]/g, ' ').replace(/\s+/g, ' ').trim();
+          text = text.replace(/[\[(][^\])]{1,60}[\])]/g, ' ')
+            .replace(/^[\[(]+/, '')
+            .replace(/[\])]+$/, '')
+            .replace(/\s+/g, ' ')
+            .trim();
           if (!text) continue;
         }
         words.push({ text: text, start: w.start, end: w.end, tag: !!tag });

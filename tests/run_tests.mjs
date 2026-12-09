@@ -296,6 +296,32 @@ check('empty cues disappear once their text is filtered out', () => {
   eq(C.applyTextOptions(cues, true).length, 1, 'kept when tags are on');
 });
 
+check('a stray bracket cannot swallow the rest of the line', () => {
+  const words = ['so', 'I', '(inaudible', 'then', 'he', 'left', 'the', 'room', 'and', 'never', 'came', 'back'];
+  const parts = C.mergeTagParts(words);
+  const flat = parts.join(' ');
+  eq(flat, 'so I (inaudible then he left the room and never came back', 'nothing dropped');
+  eq(parts[2], '(inaudible then he', 'buffer released after three words');
+});
+
+check('a real multi-word tag still merges', () => {
+  const parts = C.mergeTagParts(['[sighs', 'heavily]', 'then', 'speaks']);
+  eq(parts[0], '[sighs heavily]', 'merged');
+  eq(parts.length, 3, 'three tokens');
+});
+
+check('speech is never dropped when tags are off', () => {
+  const words = ['so', 'I', '(inaudible', 'then', 'he', 'left', 'the', 'room'];
+  const cues = C.groupCues(C.expandPhrases(words.map(function (w, i) {
+    return { text: w, start: i * 300, end: (i + 1) * 300 };
+  })));
+  const out = C.applyTextOptions(cues, false);
+  const spoken = out.map(function (c) { return c.text; }).join(' ');
+  for (const w of ['so', 'I', 'then', 'he', 'left', 'the', 'room']) {
+    ok(spoken.indexOf(w) !== -1, 'kept ' + w + ' in ' + JSON.stringify(spoken));
+  }
+});
+
 /* ------------------------------------------------------------------ report */
 
 setTimeout(() => {
