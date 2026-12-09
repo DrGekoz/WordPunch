@@ -188,9 +188,6 @@
       <div class="rows sync-rows">
         <label>Sync <b id="syncVal">0 ms</b> <span class="sync-anim" id="syncAnimEdit"></span></label>
         <div class="sync-line">
-          <button id="syncMinus" class="step-btn" title="Earlier">&#9664;</button>
-          <input type="range" id="syncRange" min="-400" max="400" step="5" value="0">
-          <button id="syncPlus" class="step-btn" title="Later">&#9654;</button>
           <button id="resync" class="resync-btn" title="Reset every animation to perfect timing">Resync</button>
         </div>
       </div>
@@ -390,10 +387,9 @@ function resyncSync(){
 
 function paintSync(){
   const anim = style.animation || 'karaoke';
-  const trim = syncTotalFor(anim);
   $('syncAnimEdit').textContent = anim;
-  $('syncRange').value = String(Math.max(-400, Math.min(400, trim)));
-  $('syncVal').textContent = trim === 0 ? '0 ms' : (trim > 0 ? '+'+trim+' ms (earlier)' : trim+' ms (later)');
+  const trim = syncTotalFor(anim);
+  $('syncVal').textContent = trim === 0 ? 'auto' : (trim > 0 ? '+'+trim+' ms' : trim+' ms');
 }
 
 function syncControls(){
@@ -536,9 +532,6 @@ async function boot(){
   });
   ANIMS.forEach(a=>{ const o=document.createElement('option'); o.value=a; o.textContent=a; $('animation').appendChild(o); });
 
-  $('syncRange').oninput = e => setSyncTrim(Number(e.target.value));
-  $('syncMinus').onclick = e => setSyncTrim(syncTotalFor(style.animation || 'karaoke') + (e.shiftKey ? 50 : 5));
-  $('syncPlus').onclick = e => setSyncTrim(syncTotalFor(style.animation || 'karaoke') - (e.shiftKey ? 50 : 5));
   $('resync').onclick = () => resyncSync();
 
   $('fontSearch').oninput = renderFonts;

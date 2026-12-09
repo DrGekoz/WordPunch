@@ -726,6 +726,17 @@
     if (prev.fontFamily !== state.style.fontFamily || prev.fontWeight !== state.style.fontWeight) ensureFont();
     if (prev.showSoundTags !== state.style.showSoundTags && state.rawCues.length) applyTextOptions();
     if (state.root) applyRootStyle();
+
+    // The master switch (and the per-page switches) live here: off must tear the overlay down,
+    // on must build it again. Without this the toggle only repainted the cue it was already showing.
+    if (!shouldRun()) {
+      deactivate(state.style.enabled ? 'page-type-off' : 'master-off');
+      return;
+    }
+    if (!state.active) {
+      sync('style-on');
+      return;
+    }
     rebuildNow();
   }
 
@@ -745,7 +756,9 @@
   let stylePoll = 0;
 
   async function pollServerStyle() {
-    if (!state.active || document.hidden) return;
+    // Never gate this on document.hidden: the editor is usually edited while the video tab is behind
+    // the popup or another window, and the whole point is that the change still lands.
+    if (!pageKind()) return;
     try {
       const res = await fetch(SERVER + '/style?t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) return;

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.9
+
+- **Fixed the master switch.** Turning WordPunch off now tears the overlay down and restores YouTube's
+  own captions; turning it back on rebuilds the captions straight away. The style-apply refactor had
+  reduced the switch to a repaint of the cue already on screen, so it looked dead.
+- The style poller no longer skips hidden tabs, so a change made in the editor still lands on a video
+  tab that is behind another window (measured: off in 1.25s, back on in 0.93s).
+- Sync panel simplified to the **Resync** button only; the slider and nudge arrows are gone from both
+  the popup and the editor.
+
 ## 1.0.8
 
 - **Every animation style now highlights the spoken word** in the accent colour: pop, slide, bounce and

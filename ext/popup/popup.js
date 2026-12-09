@@ -505,10 +505,6 @@
     const anim = state.style.animation || 'karaoke';
     const meta = (D.ANIMATIONS || []).filter(function (a) { return a.id === anim; })[0];
     $('syncAnim').textContent = meta ? String(meta.label).split(' (')[0] : anim;
-    const trim = syncTotalFor(anim);
-    $('syncRange').value = String(Math.max(-400, Math.min(400, trim)));
-    $('syncValue').textContent = trim === 0 ? '0 ms' : (trim > 0 ? '+' + trim + ' ms' : trim + ' ms');
-    $('syncHint').textContent = trim === 0 ? 'on the word' : (trim > 0 ? 'earlier' : 'later');
   }
 
   /* -------------------------------------------------------------------- status */
@@ -636,13 +632,6 @@
     paintVersion();
     paintSync();
 
-    $('syncRange').addEventListener('input', function (e) { setSyncTrim(Number(e.target.value)); });
-    $('syncMinus').addEventListener('click', function (e) {
-      setSyncTrim(syncTotalFor(state.style.animation || 'karaoke') + (e.shiftKey ? 50 : 5));
-    });
-    $('syncPlus').addEventListener('click', function (e) {
-      setSyncTrim(syncTotalFor(state.style.animation || 'karaoke') - (e.shiftKey ? 50 : 5));
-    });
     $('resync').addEventListener('click', function () {
       const b = $('resync');
       b.classList.remove('spin');
