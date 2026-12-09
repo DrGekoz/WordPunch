@@ -156,18 +156,34 @@ h1 {
 .preview-wrap { margin-bottom: 10px; }
 .preview {
   position: relative;
-  height: 92px;
+  aspect-ratio: 16 / 9;
   border-radius: 10px;
   border: 1px solid var(--line);
   background:
     radial-gradient(120% 90% at 30% 10%, rgba(80, 120, 255, .18), transparent 60%),
     linear-gradient(160deg, #12151d, #0a0c11 70%);
-  display: grid;
-  place-items: center;
+  display: block;
   overflow: hidden;
-  text-align: center;
-  padding: 6px 10px;
+  padding: 0;
 }
+.preview-stage {
+  position: absolute; left: 0; top: 0;
+  transform-origin: top left;
+  pointer-events: none;
+}
+.prev-root {
+  position: absolute; left: 0; right: 0;
+  text-align: center;
+  padding: 0 4%;
+}
+.preview-empty {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  font-size: 11px; letter-spacing: .3px;
+  color: var(--muted); opacity: .8;
+  text-align: center; padding: 0 14px;
+}
+.preview.empty .preview-empty { opacity: .65; }
 .preview-label { margin-top: 3px; font-size: 10px; color: var(--muted); text-align: right; letter-spacing: .4px; }
 
 .wp-block { display: inline-block; max-width: 100%; }
@@ -184,8 +200,9 @@ h1 {
   transition: color var(--wp-anim, 180ms) ease, transform var(--wp-anim, 180ms) cubic-bezier(.2, .8, .2, 1), opacity var(--wp-anim, 180ms) linear;
   transform-origin: 50% 80%;
 }
-.wp-w.cur { color: var(--wp-accent, #ffd400); transform: scale(1.09) translateY(-2px); }
-.wp-w.hid { opacity: 0; }
+.wp-w.cur, .wp-w.wp-cur { color: var(--wp-accent, #ffd400); }
+.wp-w.cur { transform: scale(1.09) translateY(-2px); }
+.wp-w.hid, .wp-w.wp-hid { opacity: 0; }
 .wp-w.caret::after {
   content: "▏";
   color: var(--wp-accent, #ffd400);

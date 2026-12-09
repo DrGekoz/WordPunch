@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.10
+
+- **The preview is now the real thing.** The popup asks the content script what is on screen and draws
+  that, so the box shows the actual caption line from whichever video is playing, with the same font,
+  size, outline, accent highlight, hidden-upcoming words and bottom offset. It is a 16:9 stage sized to
+  the real video and scaled down, so what you see is what the overlay is doing at that instant.
+- The popup asks through the service worker, which finds the YouTube tab that actually has captions, so
+  the preview works even when the popup is not the focused tab.
+- Status text under the box reports the live track name, "loading captions...", "no captions on this
+  video", or "switched off" instead of a fake demo loop.
+- Regression tests lock in that the master switch ships **on** (`enabled`, `videosOn`, `shortsOn` all
+  true by default, explicit opt-out still respected).
+
 ## 1.0.9
 
 - **Fixed the master switch.** Turning WordPunch off now tears the overlay down and restores YouTube's

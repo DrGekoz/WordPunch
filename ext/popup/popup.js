@@ -377,99 +377,117 @@
   });
 
   /** Mirror the real viewer: tags only survive when Accessibility captions is on. */
-  function previewCues() {
-    const showTags = !!state.style.showSoundTags;
-    return SAMPLE_CUES.map(function (cue) {
-      const words = cue.words.filter(function (w) { return showTags || !TAG_RE.test(w.text); });
-      return { words: words, text: words.map(function (w) { return w.text; }).join(' ') };
+  /* ------------------------------------------------------------------- preview */
+
+  /* The preview is a live miniature of the overlay: it asks the content script what it is showing
+   * right now and redraws that, so the box always matches the real captions, settings included. */
+
+  /** The service worker owns tab access, so ask it for whatever tab is showing captions. */
+  function fetchSnapshot() {
+    return new Promise(function (resolve) {
+      chrome.runtime.sendMessage({ type: 'wp:snapshot-request' }, function (res) {
+        void chrome.runtime.lastError;
+        resolve(res && res.ok ? res.snapshot : null);
+      });
     });
   }
 
-  const WORDWISE = { karaoke: 1 };
-
-  function animClassFor(anim) {
-    if (anim === 'pop') return 'in-pop';
-    if (anim === 'slide') return 'in-slide';
-    if (anim === 'bounce') return 'in-bounce';
-    if (anim === 'none') return '';
-    return 'in-fade';
+  function previewMessage(text) {
+    const block = $('previewBlock');
+    block.innerHTML = '';
+    const msg = document.createElement('div');
+    msg.className = 'preview-empty';
+    msg.textContent = text;
+    block.appendChild(msg);
   }
 
-  /** Draw one preview frame using the same rules the real overlay uses. */
-  function drawPreview(step) {
-    const block = $('previewBlock');
-    const lines = Math.max(1, Math.min(4, Number(state.style.linesShown) || 1));
-    const anim = state.style.animation;
-    const hide = !!state.style.hideUpcoming;
-    const reveal = hide || anim === 'typewriter';
-    const view = previewCues();
-    const cursor = state.previewLine % view.length;
-    const rows = globalThis.WordPunchCaptions.windowRows(view, cursor, lines, hide);
-    const activeRow = rows.filter(function (r) { return r.active; })[0];
-    const activeLen = activeRow ? activeRow.cue.words.length : 1;
-    const idx = reveal ? Math.min(step, activeLen - 1) : activeLen - 1;
-    const wordAnim = anim === 'pop' ? ' a-pop' : anim === 'slide' ? ' a-slide' : anim === 'bounce' ? ' a-bounce' : '';
+  function drawLive(snap) {
+    const box = $('preview');
+    const label = $('previewLabel');
 
+    if (!snap || !snap.ok) {
+      box.classList.add('empty');
+      label.textContent = 'no video';
+      return previewMessage('Open a YouTube video with captions');
+    }
+    if (!snap.rows || !snap.rows.length) {
+      box.classList.add('empty');
+      const why = snap.stage === 'loading' ? 'loading captions...'
+        : snap.stage === 'master-off' ? 'switched off'
+        : snap.stage === 'page-type-off' ? 'off on this page type'
+        : 'no captions on this video';
+      label.textContent = why;
+      return previewMessage(why);
+    }
+
+    box.classList.remove('empty');
+    label.textContent = snap.track || 'live captions';
+
+    const st = snap.style || state.style;
+    const vw = Math.max(320, snap.videoWidth || 1280);
+    const vh = Math.max(180, snap.videoHeight || 720);
+    const scale = (box.clientWidth || 320) / vw;
+
+    const block = $('previewBlock');
     block.innerHTML = '';
-    rows.forEach(function (row) {
+
+    const stage = document.createElement('div');
+    stage.className = 'preview-stage';
+    stage.style.width = vw + 'px';
+    stage.style.height = vh + 'px';
+    stage.style.transform = 'scale(' + scale + ')';
+
+    const root = document.createElement('div');
+    root.className = 'prev-root';
+    root.style.bottom = (st.positionBottom == null ? 12 : st.positionBottom) + '%';
+    root.style.setProperty('--wp-accent', st.accentColor || '#FFD400');
+    root.style.setProperty('--wp-anim', (st.animMs || 180) + 'ms');
+
+    const blockEl = document.createElement('div');
+    blockEl.className = 'wp-block';
+
+    const idx = typeof snap.wordIndex === 'number' ? snap.wordIndex : -1;
+    snap.rows.forEach(function (row) {
       const line = document.createElement('div');
-      line.className = 'wp-line' + (row.active ? '' : ' idle');
-      line.style.cssText = cssFor(state.style);
-      line.style.setProperty('--wp-anim', (state.style.animMs || 180) + 'ms');
-      line.style.setProperty('--wp-accent', state.style.accentColor);
-      row.cue.words.forEach(function (w, i) {
+      line.className = 'wp-line' + (row.active ? '' : ' wp-idle');
+      line.style.cssText = cssFor(st);
+      row.words.forEach(function (w, i) {
         const span = document.createElement('span');
-        let name = 'wp-w';
+        span.className = 'wp-w';
+        span.textContent = w;
         if (row.active) {
-          if (reveal && i > idx) name += ' hid';
-          if (i === idx) name += ' cur';   // every style highlights the live word
-          if (i === idx && anim === 'typewriter') name += ' caret';
-          if (i === idx && wordAnim) name += wordAnim;
-          if (anim === 'typewriter') {
-            for (const ch of Array.from(w.text)) {
-              const c = document.createElement('span');
-              c.className = 'wp-c' + (i < idx || (i === idx && step > 0) ? ' on' : '');
-              c.textContent = ch;
-              span.appendChild(c);
-            }
-          } else {
-            span.textContent = w.text;
-          }
-        } else {
-          span.textContent = w.text;
+          if (i === idx) span.classList.add('wp-cur');
+          else if (i > idx && st.hideUpcoming) span.classList.add('wp-hid');
         }
         line.appendChild(span);
-        if (i < row.cue.words.length - 1) line.appendChild(document.createTextNode(' '));
+        if (i < row.words.length - 1) line.appendChild(document.createTextNode(' '));
       });
-      block.appendChild(line);
+      blockEl.appendChild(line);
     });
+
+    root.appendChild(blockEl);
+    stage.appendChild(root);
+    block.appendChild(stage);
+
+    if (st.fontFamily && st.fontFamily !== state.previewFontLoaded) {
+      state.previewFontLoaded = st.fontFamily;
+      loadFontForPreview(st.fontFamily, st.fontWeight).catch(function () {});
+    }
   }
 
   function renderPreview() {
-    clearInterval(state.previewTimer);
-    state.previewStep = 0;
-    drawPreview(0);
-    const anim = state.style.animation;
-    const wordwise = anim !== 'none' || !!state.style.hideUpcoming;
-    const view = previewCues();
-    const len = Math.max(1, view[state.previewLine % view.length].words.length);
-    if (anim === 'none' && !state.style.hideUpcoming) return;
-    const tick = Math.max(140, (state.style.animMs || 180) * 2.2);
+    fetchSnapshot().then(function (snap) {
+      state.snap = snap;
+      drawLive(snap);
+    });
+  }
+
+  function startPreviewLoop() {
+    if (state.previewTimer) clearInterval(state.previewTimer);
     state.previewTimer = setInterval(function () {
-      state.previewStep++;
-      if (wordwise && state.previewStep >= len) {
-        state.previewStep = 0;
-        state.previewLine++;
-        drawPreview(0);
-        return;
-      }
-      if (!wordwise) {
-        state.previewLine++;
-        drawPreview(0);
-        return;
-      }
-      drawPreview(state.previewStep);
-    }, tick);
+      if (document.hidden) return;
+      renderPreview();
+    }, 140);
   }
 
   /* ---------------------------------------------------------------------- sync */
@@ -671,7 +689,10 @@
       paintFilters();   // categories only exist once the catalogue is loaded
       renderControls();
       renderFontList();
-      loadFontForPreview(state.style.fontFamily, state.style.fontWeight).then(renderPreview);
+      loadFontForPreview(state.style.fontFamily, state.style.fontWeight).then(function () {
+        renderPreview();
+        startPreviewLoop();
+      });
       renderPreview();
       refreshStatus();
       setInterval(refreshStatus, 1200);

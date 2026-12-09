@@ -39,6 +39,25 @@ async function pullStyle() {
 
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   if (!msg) return;
+  if (msg.type === 'wp:snapshot-request') {
+    chrome.tabs.query({ url: 'https://www.youtube.com/*' }, function (tabs) {
+      const list = (tabs || []).filter(function (t) { return !t.discarded; });
+      let i = 0;
+      let firstAny = null;
+      function next() {
+        if (i >= list.length) return respond({ ok: true, snapshot: firstAny });
+        const tab = list[i++];
+        chrome.tabs.sendMessage(tab.id, { type: 'wp:snapshot' }, function (res) {
+          if (chrome.runtime.lastError || !res || !res.ok) return next();
+          if (res.rows && res.rows.length) return respond({ ok: true, snapshot: res });
+          if (!firstAny) firstAny = res;   // remember a tab that answered but has nothing on screen
+          next();
+        });
+      }
+      next();
+    });
+    return true;
+  }
   if (msg.type === 'wp:apply') {
     chrome.tabs.query({ url: 'https://www.youtube.com/*' }, function (tabs) {
       for (const tab of tabs || []) {

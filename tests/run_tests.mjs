@@ -16,9 +16,11 @@ function load(rel) {
 
 load('src/captions.js');
 load('src/fonts.js');
+load('src/defaults.js');
 
 const C = globalThis.WordPunchCaptions;
 const F = globalThis.WordPunchFonts;
+const D = globalThis.WordPunchDefaults;
 
 let pass = 0;
 let fail = 0;
@@ -320,6 +322,30 @@ check('speech is never dropped when tags are off', () => {
   for (const w of ['so', 'I', 'then', 'he', 'left', 'the', 'room']) {
     ok(spoken.indexOf(w) !== -1, 'kept ' + w + ' in ' + JSON.stringify(spoken));
   }
+});
+
+/* ------------------------------------------------------------- defaults/on-by-default */
+
+check('the master switch ships on', () => {
+  eq(D.DEFAULTS.enabled, true, 'DEFAULTS.enabled');
+  eq(D.withDefaults(null).enabled, true, 'empty storage');
+  eq(D.withDefaults({}).enabled, true, 'blank object');
+});
+
+check('an explicit opt-out is respected', () => {
+  eq(D.withDefaults({ enabled: false }).enabled, false, 'user turned it off');
+});
+
+check('both page types start enabled', () => {
+  eq(D.DEFAULTS.videosOn, true, 'videos');
+  eq(D.DEFAULTS.shortsOn, true, 'shorts');
+});
+
+check('a partial stored style inherits the on defaults', () => {
+  const s = D.withDefaults({ fontFamily: 'Roboto Mono' });
+  eq(s.enabled, true, 'still enabled');
+  eq(s.videosOn, true, 'videos still enabled');
+  eq(s.fontFamily, 'Roboto Mono', 'stored value kept');
 });
 
 /* --------------------------------------------------------------- sync / lead */

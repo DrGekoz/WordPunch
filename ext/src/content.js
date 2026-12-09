@@ -696,6 +696,33 @@
     } catch (e) { /* service worker asleep is fine */ }
   }
 
+  /** Everything the popup needs to draw a true miniature of what is on screen right now. */
+  function buildSnapshot() {
+    const s = state;
+    const out = {
+      ok: true,
+      active: !!s.active,
+      stage: s.stage,
+      track: s.trackLabel || '',
+      wordIndex: s.wordIndex,
+      videoWidth: s.video ? Math.round(s.video.clientWidth) : 0,
+      videoHeight: s.video ? Math.round(s.video.clientHeight) : 0,
+      time: s.video ? Math.round(s.video.currentTime * 1000) : 0,
+      style: s.style,
+      rows: []
+    };
+    if (!s.timeline || s.cueIndex < 0) return out;
+    const lines = Math.max(1, Math.min(4, Number(s.style.linesShown) || 1));
+    const rows = C.windowRows(s.timeline.cues, s.cueIndex, lines, !!s.style.hideUpcoming);
+    out.rows = rows.map(function (r) {
+      return {
+        active: r.active,
+        words: r.cue.words.map(function (w) { return w.text; })
+      };
+    });
+    return out;
+  }
+
   function toggleMaster() {
     const next = !state.style.enabled;
     state.style.enabled = next;
@@ -798,6 +825,10 @@
         videoId: state.videoId,
         title: (document.querySelector('h1.ytd-watch-metadata yt-formatted-string') || {}).textContent || document.title
       });
+      return true;
+    }
+    if (msg.type === 'wp:snapshot') {
+      respond(buildSnapshot());
       return true;
     }
     if (msg.type === 'wp:apply' && msg.style) {
