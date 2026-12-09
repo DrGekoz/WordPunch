@@ -1,0 +1,15 @@
+{
+  "name": "wordpunch",
+  "version": "1.0.5",
+  "private": true,
+  "description": "WordPunch - kinetic word-by-word YouTube subtitles (Manifest V3 extension + local style server)",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run_tests.mjs",
+    "start": "python server/wordpunch_server.py",
+    "check": "node --check ext/src/content.js && node --check ext/src/captions.js && node --check ext/src/background.js && node --check ext/src/page-bridge.js && node --check ext/src/defaults.js && node --check ext/src/fonts.js && node --check ext/popup/popup.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
