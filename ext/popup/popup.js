@@ -117,6 +117,7 @@
   /* ----------------------------------------------------------------- controls */
 
   function renderControls() {
+    paintSync();
     const s = state.style;
     $('enabled').checked = !!s.enabled;
     $('videosOn').checked = !!s.videosOn;
@@ -367,6 +368,45 @@
     }, tick);
   }
 
+  /* ---------------------------------------------------------------------- sync */
+
+  function syncTotalFor(anim) {
+    const sync = state.style.sync || {};
+    const byAnim = sync.byAnim || {};
+    return (Number(byAnim[anim]) || 0) + (Number(sync.global) || 0);
+  }
+
+  /** Store the trim against the animation that is currently selected. */
+  function setSyncTrim(ms) {
+    const anim = state.style.animation || 'karaoke';
+    const clamped = Math.max(-400, Math.min(400, Math.round(ms)));
+    const sync = Object.assign({ global: 0, byAnim: {} }, state.style.sync || {});
+    sync.byAnim = Object.assign({}, sync.byAnim);
+    sync.byAnim[anim] = clamped;
+    setStyle({ sync: sync }, true);
+    paintSync();
+  }
+
+  /** Resync: every animation back to its computed perfect timing (zero trim). */
+  function resyncSync() {
+    const sync = Object.assign({ global: 0, byAnim: {} }, state.style.sync || {});
+    sync.global = 0;
+    sync.byAnim = Object.assign({}, sync.byAnim);
+    for (const a of ['karaoke', 'typewriter', 'pop', 'slide', 'bounce', 'none']) sync.byAnim[a] = 0;
+    setStyle({ sync: sync, animMs: state.style.animMs }, true);
+    paintSync();
+  }
+
+  function paintSync() {
+    const anim = state.style.animation || 'karaoke';
+    const meta = (D.ANIMATIONS || []).filter(function (a) { return a.id === anim; })[0];
+    $('syncAnim').textContent = meta ? String(meta.label).split(' (')[0] : anim;
+    const trim = syncTotalFor(anim);
+    $('syncRange').value = String(Math.max(-400, Math.min(400, trim)));
+    $('syncValue').textContent = trim === 0 ? '0 ms' : (trim > 0 ? '+' + trim + ' ms' : trim + ' ms');
+    $('syncHint').textContent = trim === 0 ? 'on the word' : (trim > 0 ? 'earlier' : 'later');
+  }
+
   /* -------------------------------------------------------------------- status */
 
   function paintStatus(st) {
@@ -471,6 +511,22 @@
     $('favToggle').addEventListener('click', function () { toggleFav(state.style.fontFamily); });
 
     paintVersion();
+    paintSync();
+
+    $('syncRange').addEventListener('input', function (e) { setSyncTrim(Number(e.target.value)); });
+    $('syncMinus').addEventListener('click', function (e) {
+      setSyncTrim(syncTotalFor(state.style.animation || 'karaoke') + (e.shiftKey ? 50 : 5));
+    });
+    $('syncPlus').addEventListener('click', function (e) {
+      setSyncTrim(syncTotalFor(state.style.animation || 'karaoke') - (e.shiftKey ? 50 : 5));
+    });
+    $('resync').addEventListener('click', function () {
+      const b = $('resync');
+      b.classList.remove('spin');
+      void b.offsetWidth;
+      b.classList.add('spin');
+      resyncSync();
+    });
 
     $('reload').addEventListener('click', function () {
       const btn = $('reload');

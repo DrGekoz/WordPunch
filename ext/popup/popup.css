@@ -350,3 +350,48 @@ h1 {
 .reload-btn:active { transform: rotate(180deg); }
 .reload-btn.spin { animation: wp-spin .6s linear; }
 @keyframes wp-spin { to { transform: rotate(360deg); } }
+
+.sync {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 9px 10px 7px;
+  background: linear-gradient(180deg, #171c27, #141822);
+}
+.sync-head { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.sync-title { font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.sync-anim { font-size: 11.5px; color: var(--accent); }
+.mini-btn {
+  margin-left: auto;
+  font: inherit; font-size: 10.5px;
+  padding: 3px 9px; border-radius: 7px; cursor: pointer;
+  color: var(--accent);
+  border: 1px solid rgba(255, 212, 0, .4);
+  background: rgba(255, 212, 0, .08);
+  transition: background .15s, border-color .15s;
+}
+.mini-btn:hover { background: rgba(255, 212, 0, .16); border-color: rgba(255, 212, 0, .7); }
+.sync-row { display: flex; align-items: center; gap: 8px; }
+.step {
+  width: 26px; height: 24px; display: grid; place-items: center;
+  border-radius: 7px; cursor: pointer; font-size: 9px;
+  color: var(--muted); background: #10141c; border: 1px solid var(--line);
+  transition: color .12s, border-color .12s, transform .08s;
+}
+.step:hover { color: var(--accent); border-color: rgba(255, 212, 0, .5); }
+.step:active { transform: scale(.94); }
+#syncRange {
+  flex: 1; height: 4px; appearance: none; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(90deg, rgba(255,212,0,.25), #2a3242 50%, rgba(255,212,0,.25));
+}
+#syncRange::-webkit-slider-thumb {
+  appearance: none; width: 13px; height: 13px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border: 1px solid rgba(0,0,0,.4);
+  box-shadow: 0 0 8px rgba(255,170,50,.5);
+}
+.sync-foot {
+  display: flex; justify-content: space-between; align-items: baseline;
+  margin-top: 5px; font-size: 10.5px; color: var(--muted);
+}
+#syncValue { color: var(--text); font-variant-numeric: tabular-nums; }
+#syncHint { opacity: .7; }

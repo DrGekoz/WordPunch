@@ -108,6 +108,7 @@
       '#wordpunch-root .wp-line.wp-idle{opacity:calc(0.55 * var(--wp-idle, 1));filter:saturate(.75)}',
       '#wordpunch-root .wp-w{display:inline-block;transition:color var(--wp-anim) ease,transform var(--wp-anim) cubic-bezier(.2,.8,.2,1),opacity var(--wp-anim) linear,text-shadow var(--wp-anim) ease;transform-origin:50% 80%}',
       '#wordpunch-root .wp-tag{font-style:italic;opacity:.82;letter-spacing:.2px}',
+      '#wordpunch-root .wp-mode-karaoke .wp-w{transition-duration:80ms}',
       '#wordpunch-root .wp-c{display:inline-block;opacity:0}',
       '#wordpunch-root .wp-c.wp-on{opacity:1}',
       '#wordpunch-root .wp-typing::after{content:"\\258F";color:var(--wp-accent);opacity:.9;animation:wp-blink 900ms steps(2,start) infinite}',
@@ -183,7 +184,7 @@
 
   function buildLine(cue, isActive, anim) {
     const line = document.createElement('div');
-    line.className = 'wp-line' + (isActive ? '' : ' wp-idle');
+    line.className = 'wp-line wp-mode-' + (anim || 'karaoke') + (isActive ? '' : ' wp-idle');
     line.style.cssText = cssFor(state.style);
 
     const hide = isActive && !!state.style.hideUpcoming;
@@ -306,8 +307,8 @@
     state.raf = requestAnimationFrame(tick);
     if (!state.active || !state.video || !state.timeline) return;
     const t = state.video.currentTime * 1000;
-    // pull the cue switch forward by half an animation so the first word lands on the beat
-    const cueLead = Math.round((state.style.animMs || 180) * 0.5);
+    // pull the cue switch forward by half the lead so its first word is not clipped
+    const cueLead = Math.max(0, Math.min(600, Math.round(C.syncLead(state.style) * 0.5)));
     const idx = state.timeline.indexAt(t + cueLead);
     if (idx === -1) {
       if (state.cueIndex !== -1) clearCue();
@@ -319,9 +320,10 @@
     }
     const cue = state.timeline.cues[idx];
     if (cue) {
-      // Word visuals are triggered a touch early so the animation LANDS on the beat rather than
-      // finishing after it. The lead tracks the animation length (80%, clamped to 80-400 ms).
-      const lead = Math.max(80, Math.min(400, Math.round((state.style.animMs || 180) * 0.8)));
+      // Trigger word visuals early enough that the animation FINISHES on the spoken word.
+      // Entrance animations lead by their own duration; karaoke/typewriter lead by 0. The user's
+      // per-animation trim and global trim are added on top by C.syncLead().
+      const lead = C.syncLead(state.style);
       const tLead = t + lead;
       const before = state.wordIndex;
       const wordNow = C.Timeline.wordIndexAt(cue, tLead);

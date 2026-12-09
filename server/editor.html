@@ -79,6 +79,15 @@
   .support .ver{margin-left:auto;opacity:.55;font-size:11px}
   .chk{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:6px}
   .chk input{accent-color:var(--accent)}
+  .sync-line{display:flex;align-items:center;gap:6px;margin-top:5px}
+  .step-btn,.resync-btn{border-radius:8px;cursor:pointer;font:inherit;
+    background:#10141c;border:1px solid var(--line);color:var(--muted);padding:5px 8px;font-size:10px}
+  .step-btn:hover,.resync-btn:hover{color:var(--accent);border-color:rgba(255,212,0,.5)}
+  .resync-btn{font-size:10.5px;color:var(--accent);border-color:rgba(255,212,0,.4);background:rgba(255,212,0,.08)}
+  #syncRange{flex:1;height:4px;appearance:none;border-radius:999px;background:#2a3242;cursor:pointer}
+  #syncRange::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));border:1px solid rgba(0,0,0,.4)}
+  .sync-anim{margin-left:6px;color:var(--accent);font-weight:400}
   .chip{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;margin-top:8px;
         background:linear-gradient(180deg,#1b2130,#151a24);border:1px solid var(--line);border-radius:10px;
         padding:9px 10px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none;
@@ -139,6 +148,15 @@
       <select id="animation"></select>
       <div class="rows"><label>Speed <b id="animVal"></b></label><input type="range" id="animMs" min="40" max="600" step="10"></div>
       <div class="rows"><label>Lines <b id="linesVal"></b></label><input type="range" id="linesShown" min="1" max="4" step="1"></div>
+      <div class="rows sync-rows">
+        <label>Sync <b id="syncVal">0 ms</b> <span class="sync-anim" id="syncAnimEdit"></span></label>
+        <div class="sync-line">
+          <button id="syncMinus" class="step-btn" title="Earlier">&#9664;</button>
+          <input type="range" id="syncRange" min="-400" max="400" step="5" value="0">
+          <button id="syncPlus" class="step-btn" title="Later">&#9654;</button>
+          <button id="resync" class="resync-btn" title="Reset every animation to perfect timing">Resync</button>
+        </div>
+      </div>
     </div>
 
     <div class="grp">
@@ -170,7 +188,8 @@ const DEFAULTS = {
   fontSize:52, color:'#FFFFFF', outlineWidth:3, outlineColor:'#000000', shadowIntensity:.55,
   backgroundColor:'transparent', padding:0, borderRadius:0, letterSpacing:0, lineHeight:1.15,
   positionBottom:12, animation:'karaoke', animMs:180, accentColor:'#FFD400', uppercase:true,
-  linesShown:1, langPref:'auto', hideUpcoming:true, showSoundTags:false
+  linesShown:1, langPref:'auto', hideUpcoming:true, showSoundTags:false,
+  sync: { global: 0, byAnim: { karaoke: 0, typewriter: 0, pop: 0, slide: 0, bounce: 0, none: 0 } }
 };
 const PRESETS = {
   action:{label:'Action',fontFamily:'Montserrat',fontWeight:900,fontSize:54,color:'#FFFFFF',outlineWidth:4,outlineColor:'#000000',accentColor:'#FFD400',animation:'karaoke',uppercase:true,shadowIntensity:.6,letterSpacing:0,positionBottom:12},
@@ -310,7 +329,38 @@ function renderPreview(){
   }, Math.max(140,(style.animMs||180)*2.2));
 }
 
+function syncTotalFor(anim){
+  const sync = style.sync || {};
+  const byAnim = sync.byAnim || {};
+  return (Number(byAnim[anim]) || 0) + (Number(sync.global) || 0);
+}
+
+function setSyncTrim(ms){
+  const anim = style.animation || 'karaoke';
+  const clamped = Math.max(-400, Math.min(400, Math.round(ms)));
+  const sync = {...(style.sync||{}), byAnim: {...((style.sync||{}).byAnim||{})}};
+  sync.byAnim[anim] = clamped;
+  style.sync = sync;
+  syncControls(); renderPreview(); save(true);
+}
+
+function resyncSync(){
+  const sync = {...(style.sync||{}), global: 0, byAnim: {}};
+  for(const a of ['karaoke','typewriter','pop','slide','bounce','none']) sync.byAnim[a] = 0;
+  style.sync = sync;
+  syncControls(); renderPreview(); save(true);
+}
+
+function paintSync(){
+  const anim = style.animation || 'karaoke';
+  const trim = syncTotalFor(anim);
+  $('syncAnimEdit').textContent = anim;
+  $('syncRange').value = String(Math.max(-400, Math.min(400, trim)));
+  $('syncVal').textContent = trim === 0 ? '0 ms' : (trim > 0 ? '+'+trim+' ms (earlier)' : trim+' ms (later)');
+}
+
 function syncControls(){
+  paintSync();
   $('fontName').textContent = style.fontFamily;
   $('animation').value = style.animation;
   $('animVal').textContent = style.animMs+'ms';
@@ -399,6 +449,11 @@ async function boot(){
     $('presets').appendChild(b);
   });
   ANIMS.forEach(a=>{ const o=document.createElement('option'); o.value=a; o.textContent=a; $('animation').appendChild(o); });
+
+  $('syncRange').oninput = e => setSyncTrim(Number(e.target.value));
+  $('syncMinus').onclick = e => setSyncTrim(syncTotalFor(style.animation || 'karaoke') + (e.shiftKey ? 50 : 5));
+  $('syncPlus').onclick = e => setSyncTrim(syncTotalFor(style.animation || 'karaoke') - (e.shiftKey ? 50 : 5));
+  $('resync').onclick = () => resyncSync();
 
   $('fontSearch').oninput = renderFonts;
   $('animation').onchange = e=>{ style.animation=e.target.value; renderPreview(); save(); };

@@ -25,7 +25,13 @@
     linesShown: 1,
     langPref: 'auto',
     hideUpcoming: true,
-    showSoundTags: false
+    showSoundTags: false,
+    // Timing trim, in milliseconds. Positive = triggered earlier so the animation lands sooner.
+    // byAnim holds a per-animation trim; global shifts everything on top of it.
+    sync: {
+      global: 0,
+      byAnim: { karaoke: 0, typewriter: 0, pop: 0, slide: 0, bounce: 0, none: 0 }
+    }
   };
 
   const PRESETS = {

@@ -290,6 +290,40 @@
     return out;
   }
 
+  /** Animations that take real time to move a word into place. */
+  const ENTRANCE_ANIMS = { pop: 1, slide: 1, bounce: 1 };
+
+  /**
+   * How early a word's visual must be triggered so the animation FINISHES when the word is spoken.
+   *
+   *  entrance animations (pop / slide / bounce) -> a full animation length, because the word travels
+   *  karaoke / typewriter / none                 -> no base lead; a highlight and typing both read
+   *                                                as correct when they start on the word
+   *
+   * On top of that sits the user's trim: a per-animation value plus a global one.
+   * Returns milliseconds to add to the playhead (positive = earlier).
+   */
+  function syncLead(style) {
+    const s = style || {};
+    const anim = s.animation || 'karaoke';
+    const animMs = Math.max(40, Number(s.animMs) || 180);
+    const sync = s.sync || {};
+    const byAnim = sync.byAnim || {};
+    const base = ENTRANCE_ANIMS[anim] ? animMs : 0;
+    const trim = (Number(byAnim[anim]) || 0) + (Number(sync.global) || 0);
+    const total = base + trim;
+    return Math.max(-1500, Math.min(1500, Math.round(total)));
+  }
+
+  /** The trim the user dialled in for one animation, without the automatic base. */
+  function syncTrim(style) {
+    const s = style || {};
+    const sync = s.sync || {};
+    const byAnim = sync.byAnim || {};
+    const anim = s.animation || 'karaoke';
+    return Math.round((Number(byAnim[anim]) || 0) + (Number(sync.global) || 0));
+  }
+
   class Timeline {
     constructor(cues) {
       this.cues = (cues || []).slice().sort(function (a, b) { return a.start - b.start; });
@@ -347,6 +381,9 @@
     buildFromSegments: buildFromSegments,
     timingQuality: timingQuality,
     windowRows: windowRows,
+    syncLead: syncLead,
+    syncTrim: syncTrim,
+    ENTRANCE_ANIMS: ENTRANCE_ANIMS,
     cleanWord: cleanWord,
     tagOf: tagOf,
     applyTextOptions: applyTextOptions,

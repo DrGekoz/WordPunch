@@ -322,6 +322,48 @@ check('speech is never dropped when tags are off', () => {
   }
 });
 
+/* --------------------------------------------------------------- sync / lead */
+
+check('entrance animations lead by their own duration so they land on the word', () => {
+  eq(C.syncLead({ animation: 'pop', animMs: 180 }), 180, 'pop');
+  eq(C.syncLead({ animation: 'slide', animMs: 200 }), 200, 'slide');
+  eq(C.syncLead({ animation: 'bounce', animMs: 120 }), 120, 'bounce');
+});
+
+check('karaoke, typewriter and none lead by zero', () => {
+  eq(C.syncLead({ animation: 'karaoke', animMs: 180 }), 0, 'karaoke');
+  eq(C.syncLead({ animation: 'typewriter', animMs: 180 }), 0, 'typewriter');
+  eq(C.syncLead({ animation: 'none', animMs: 180 }), 0, 'none');
+});
+
+check('the user trim is added per animation', () => {
+  const style = { animation: 'pop', animMs: 180, sync: { global: 0, byAnim: { pop: 40, karaoke: 90 } } };
+  eq(C.syncLead(style), 220, 'pop base + trim');
+  eq(C.syncTrim(style), 40, 'trim excludes the base');
+  const kara = { animation: 'karaoke', animMs: 180, sync: { global: 0, byAnim: { karaoke: 90 } } };
+  eq(C.syncLead(kara), 90, 'karaoke trim only');
+});
+
+check('a global trim shifts every animation', () => {
+  const style = { animation: 'karaoke', animMs: 180, sync: { global: 60, byAnim: {} } };
+  eq(C.syncLead(style), 60, 'global only');
+  const pop = { animation: 'pop', animMs: 100, sync: { global: -30, byAnim: { pop: 10 } } };
+  eq(C.syncLead(pop), 80, 'base + per-anim + global');
+});
+
+check('lead is clamped and survives a missing sync object', () => {
+  eq(C.syncLead({ animation: 'pop', animMs: 180 }), 180, 'no sync object');
+  eq(C.syncLead({ animation: 'pop', animMs: 180, sync: { byAnim: { pop: 9000 } } }), 1500, 'upper clamp');
+  eq(C.syncLead({ animation: 'karaoke', sync: { byAnim: { karaoke: -9000 } } }), -1500, 'lower clamp');
+  eq(C.syncLead({}), 0, 'empty style');
+});
+
+check('a resync (zeroed trims) reproduces the computed default', () => {
+  const zero = { animation: 'bounce', animMs: 240, sync: { global: 0, byAnim: { bounce: 0 } } };
+  eq(C.syncLead(zero), 240, 'bounce leads by its duration');
+  eq(C.syncTrim(zero), 0, 'and carries no trim');
+});
+
 /* ------------------------------------------------------------------ report */
 
 setTimeout(() => {

@@ -29,6 +29,20 @@
     <label class="chip"><input type="checkbox" id="shortsOn" /><span class="box"></span><span class="glyph">⚡</span><span>Shorts</span></label>
   </section>
 
+  <section class="sync">
+    <div class="sync-head">
+      <span class="sync-title">Sync</span>
+      <span class="sync-anim" id="syncAnim">Karaoke</span>
+      <button id="resync" class="mini-btn" title="Reset every animation to perfect timing">Resync</button>
+    </div>
+    <div class="sync-row">
+      <button id="syncMinus" class="step" aria-label="Trigger earlier">&#9664;</button>
+      <input type="range" id="syncRange" min="-400" max="400" step="5" value="0" />
+      <button id="syncPlus" class="step" aria-label="Trigger later">&#9654;</button>
+    </div>
+    <div class="sync-foot"><span id="syncValue">0 ms</span><span id="syncHint">on the word</span></div>
+  </section>
+
   <section class="preview-wrap">
     <div class="preview" id="preview">
       <div class="wp-block" id="previewBlock"></div>

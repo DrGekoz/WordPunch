@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.6
+
+- **Timing is now derived from the animation itself.** Entrance animations (pop / slide / bounce) lead
+  by their own full duration so they finish exactly when the word is spoken; karaoke and typewriter
+  lead by zero and start on the word. The old flat "80% of animMs" fudge is gone.
+- **Per-animation sync trim.** Each animation keeps its own offset, so dialling in pop does not move
+  karaoke. A global trim sits on top if you want everything shifted together.
+- **Sync controls** in the popup and the localhost editor: ◀ / ▶ nudge by 5ms (Shift = 50ms), a
+  -400..+400ms slider, and a live readout ("+40 ms earlier").
+- **Resync** button: zeroes every animation's trim, returning each one to its computed perfect
+  timing.
+- The sync values are part of the saved style, so they travel with presets, hot-swap live, and survive
+  restarts.
+
 ## 1.0.5
 
 - Popup status text is gone: a single bare reload button replaces it (no labels, no context).
