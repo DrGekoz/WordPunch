@@ -470,6 +470,8 @@
     $('fontSearch').addEventListener('input', function () { renderFontList(); });
     $('favToggle').addEventListener('click', function () { toggleFav(state.style.fontFamily); });
 
+    paintVersion();
+
     $('reload').addEventListener('click', function () {
       const btn = $('reload');
       btn.classList.remove('spin');
