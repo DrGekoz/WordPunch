@@ -324,6 +324,38 @@
     return Math.round((Number(byAnim[anim]) || 0) + (Number(sync.global) || 0));
   }
 
+  /** The one true word style. The page and the popup both call this. */
+  function cssFor(style) {
+    const w = Math.max(0, style.outlineWidth || 0);
+    const shadowCol = 'rgba(0,0,0,' + (style.shadowIntensity == null ? 0.55 : style.shadowIntensity) + ')';
+    const parts = [];
+    if (w > 0) {
+      const steps = w >= 3 ? 8 : 4;
+      for (let i = 0; i < steps; i++) {
+        const a = (Math.PI * 2 * i) / steps;
+        const x = (Math.cos(a) * w).toFixed(2);
+        const y = (Math.sin(a) * w).toFixed(2);
+        parts.push(x + 'px ' + y + 'px 0 ' + style.outlineColor);
+      }
+      parts.push('0 0 ' + (w + 2) + 'px ' + style.outlineColor);
+    }
+    parts.push('0 4px 14px ' + shadowCol);
+    const bg = style.backgroundColor && style.backgroundColor !== 'transparent'
+      ? 'background:' + style.backgroundColor + ';padding:' + (style.padding || 6) + 'px ' + ((style.padding || 6) * 1.6) + 'px;border-radius:' + (style.borderRadius || 4) + 'px;'
+      : '';
+    return [
+      'font-family:"' + style.fontFamily + '",var(--wp-fallback),sans-serif',
+      'font-size:' + style.fontSize + 'px',
+      'font-weight:' + (style.fontWeight || 700),
+      'color:' + style.color,
+      'letter-spacing:' + (style.letterSpacing || 0) + 'px',
+      'line-height:' + (style.lineHeight || 1.15),
+      'text-transform:' + (style.uppercase ? 'uppercase' : 'none'),
+      'text-shadow:' + parts.join(','),
+      bg
+    ].join(';');
+  }
+
   /**
    * The overlay stylesheet, shared by the page and the popup preview so the miniature is the real
    * thing rather than a lookalike. `prefix` is the root selector.
@@ -474,6 +506,7 @@
     windowRows: windowRows,
     syncLead: syncLead,
     overlayCss: overlayCss,
+    cssFor: cssFor,
     splitCueAtCapitals: splitCueAtCapitals,
     splitCuesAtCapitals: splitCuesAtCapitals,
     startsCapital: startsCapital,

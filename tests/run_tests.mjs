@@ -404,6 +404,22 @@ check('a partial stored style inherits the on defaults', () => {
   eq(s.fontFamily, 'Roboto Mono', 'stored value kept');
 });
 
+/* ------------------------------------------------------- shared word styling */
+
+check('cssFor renders the configured size verbatim (no preview scaling)', () => {
+  const css = C.cssFor({ fontSize: 54, fontFamily: 'Delicious Handrawn', color: '#fff', fontWeight: 900 });
+  ok(css.indexOf('font-size:54px') !== -1, 'size is passed through unchanged');
+  ok(css.indexOf('22px') === -1 && css.indexOf('23px') === -1, 'no 0.42-style multiplier remains');
+  ok(css.indexOf('Delicious Handrawn') !== -1, 'family is passed through');
+});
+
+check('cssFor carries the background box when one is set', () => {
+  const css = C.cssFor({ fontSize: 40, fontFamily: 'Montserrat', color: '#fff',
+                         backgroundColor: 'rgba(0,0,0,.6)', padding: 8, borderRadius: 6 });
+  ok(css.indexOf('background:rgba(0,0,0,.6)') !== -1, 'background kept');
+  ok(css.indexOf('padding:8px 12.8px') !== -1, 'padding scaled like the page');
+});
+
 /* --------------------------------------------------------------- sync / lead */
 
 check('entrance animations lead by their own duration so they land on the word', () => {

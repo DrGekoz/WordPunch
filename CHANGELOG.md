@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.3
+
+- **The preview now uses the page's own style function and font loader** — the two things that made it
+  disagree with the video. `cssFor()` lives in `captions.js` and both surfaces call it; `loadFontForPreview`
+  delegates to `fonts.js`, which maps the requested weight to the weights the family actually ships.
+- Root cause of the size bug: the popup carried its own `cssFor` copy with `Math.round(fontSize * 0.42)`
+  left over from the old fake demo. 54px rendered at 23px, which also made the text shape and width
+  wrong. The popup copy is gone.
+- Root cause of the font mismatch: the popup asked Google's CSS2 API for the configured weight directly
+  (`wght@900`), which returns **HTTP 400** for a family that only has 400 (Delicious Handrawn), so the
+  stylesheet never loaded and the preview drew in Arial while the video drew the real face. `fonts.js`
+  already solves this; fonts.js is now loaded in the popup and used.
+- The preview draws at **1:1** — exactly the configured font size, no adaptive scaling — wrapping to the
+  panel width, with the box height following the text.
+- Verified with a differential loop that compares declared family, resolved family, weight, font-size and
+  the rendered pixel width of the same string in both contexts: identical (Delicious Handrawn, 900, 54px,
+  523.9px) across three samples.
+
 ## 1.1.2
 
 - **The preview reads at a glance again.** The caption is drawn at its real size with the real font,

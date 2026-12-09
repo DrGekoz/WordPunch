@@ -2,6 +2,7 @@
 (function () {
   const D = globalThis.WordPunchDefaults;
   const C = globalThis.WordPunchCaptions;
+  const F = globalThis.WordPunchFonts;
   const STYLE_KEY = 'wpStyle';
   const FAV_KEY = 'wpFavs';
   const FILTER_KEY = 'wpFilters';
@@ -38,29 +39,8 @@
 
   /* --------------------------------------------------------------- style plumbing */
 
-  function cssFor(s) {
-    const w = Math.max(0, s.outlineWidth || 0);
-    const shadowCol = 'rgba(0,0,0,' + (s.shadowIntensity == null ? 0.55 : s.shadowIntensity) + ')';
-    const parts = [];
-    if (w > 0) {
-      const steps = w >= 3 ? 8 : 4;
-      for (let i = 0; i < steps; i++) {
-        const a = (Math.PI * 2 * i) / steps;
-        parts.push((Math.cos(a) * w).toFixed(2) + 'px ' + (Math.sin(a) * w).toFixed(2) + 'px 0 ' + s.outlineColor);
-      }
-    }
-    parts.push('0 4px 14px ' + shadowCol);
-    return [
-      'font-family:"' + s.fontFamily + '",sans-serif',
-      'font-size:' + Math.round((s.fontSize || 52) * 0.42) + 'px',
-      'font-weight:' + (s.fontWeight || 700),
-      'color:' + s.color,
-      'letter-spacing:' + (s.letterSpacing || 0) + 'px',
-      'line-height:' + (s.lineHeight || 1.15),
-      'text-transform:' + (s.uppercase ? 'uppercase' : 'none'),
-      'text-shadow:' + parts.join(',')
-    ].join(';');
-  }
+  const cssFor = C.cssFor;   // identical to the page: no preview-only scaling
+
 
   function save(immediate) {
     clearTimeout(state.saveTimer);
@@ -117,24 +97,16 @@
     if (previewLoaded.has(key)) return Promise.resolve();
     if (previewPending[key]) return previewPending[key];
 
-    previewPending[key] = new Promise(function (resolve) {
-      let done = false;
-      function finish() {
-        if (done) return;
-        done = true;
-        previewLoaded.add(key);      // mark it either way: a blocked font must not stall the box
-        resolve();
-      }
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = 'https://fonts.googleapis.com/css2?family=' +
-        encodeURIComponent(family).replace(/%20/g, '+') + ':wght@' + w + '&display=swap';
-      link.onload = function () {
-        document.fonts.load(w + ' 40px "' + family + '"').then(finish, finish);
-      };
-      link.onerror = finish;
-      document.head.appendChild(link);
-      setTimeout(finish, 2500);      // safety net so the preview always draws
+    // fonts.js is the page's own loader: it asks the catalogue which weights the family really has,
+    // so asking for 900 on a 400-only face cannot 400 the stylesheet (which is what made the preview
+    // fall back to Arial while the video rendered the real face).
+    previewPending[key] = Promise.race([
+      F.ensure(family, w).then(function () { return 'loaded'; }, function () { return 'failed'; }),
+      new Promise(function (res) { setTimeout(function () { res('timeout'); }, 3000); })
+    ]).then(function (how) {
+      previewLoaded.add(key);
+      if (how !== 'loaded') console.warn('[WordPunch] preview font', family, w, how);
+      return how;
     });
     return previewPending[key];
   }
@@ -447,12 +419,12 @@
     const st = snap.style || state.style;
     const boxW = box.clientWidth || (box.parentElement && box.parentElement.clientWidth) || 320;
 
-    // never measure against a fallback face: wait for the real font, then draw once
+    ensurePreviewCss();
+
+    // never draw against a fallback face: wait for the real one (bounded), then draw once
     const fontKey = (st.fontFamily || '') + ':' + (st.fontWeight || 700);
     if (st.fontFamily && !previewLoaded.has(fontKey)) {
-      loadFontForPreview(st.fontFamily, st.fontWeight || 700).then(function () {
-        renderPreview();
-      }, function () {});
+      loadFontForPreview(st.fontFamily, st.fontWeight || 700).then(function () { renderPreview(); }, function () {});
       if (!document.querySelector('#previewBlock .wp-line')) previewMessage('loading ' + st.fontFamily + '...');
       return;
     }
@@ -484,54 +456,18 @@
     const block = $('previewBlock');
     block.innerHTML = '';
 
-    // 1. measure the caption at its real size, off-screen
-    const probe = document.createElement('div');
-    probe.className = 'prev-root prev-plain prev-measure';
-    probe.style.setProperty('--wp-accent', st.accentColor || '#FFD400');
-    probe.style.setProperty('--wp-anim', (st.animMs || 180) + 'ms');
-    probe.appendChild(buildBlock());
-    block.appendChild(probe);
-    const rect = probe.getBoundingClientRect();
-    const natW = Math.max(40, rect.width);
-    const natH = Math.max(20, rect.height);
-    block.innerHTML = '';
-
-    // 2. scale it to FILL the box: short lines get big, long lines shrink only as far as they must
-    const scale = Math.max(0.32, Math.min(2.9, (boxW - 22) / natW));
-    const shownW = Math.round(natW * scale);
-    const shownH = Math.round(natH * scale);
-    box.style.aspectRatio = 'auto';
-    box.style.minHeight = '0';
-    box.style.height = Math.max(46, shownH + 18) + 'px';
-
-    // 3. draw it
-    const stage = document.createElement('div');
-    stage.className = 'preview-stage';
-    stage.style.width = natW + 'px';
-    stage.style.height = natH + 'px';
-    stage.style.transform = 'scale(' + scale + ')';
-    stage.style.left = Math.max(0, Math.round((boxW - shownW) / 2)) + 'px';
-    stage.style.top = '9px';
-
+    // drawn 1:1 at the configured font size — no scaling, so what you measure is what you get
     const root = document.createElement('div');
     root.className = 'prev-root prev-plain';
+    root.style.width = (boxW - 4) + 'px';
     root.style.setProperty('--wp-accent', st.accentColor || '#FFD400');
     root.style.setProperty('--wp-anim', (st.animMs || 180) + 'ms');
     root.appendChild(buildBlock());
-    stage.appendChild(root);
+    block.appendChild(root);
 
-    const win = document.createElement('div');
-    win.className = 'preview-window';
-    win.style.height = '100%';
-    win.appendChild(stage);
-    block.appendChild(win);
-
-    const key = (st.fontFamily || '') + ':' + (st.fontWeight || 700);
-    if (st.fontFamily && !previewLoaded.has(key)) {
-      loadFontForPreview(st.fontFamily, st.fontWeight || 700).then(function () {
-        renderPreview();   // redraw now the face is available, so the box never shows a fallback
-      }, function () {});
-    }
+    box.style.aspectRatio = 'auto';
+    box.style.minHeight = '0';
+    box.style.height = Math.ceil(root.getBoundingClientRect().height + 20) + 'px';
   }
 
   function renderPreview() {
