@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.6.1
+
+- **The hybrid pass could latch and never run again.** `hybridCues()` awaited `requestTracks()`, a
+  message to the page bridge with no timeout. When that reply did not arrive the await never settled,
+  the pass stayed marked busy, and every later pass returned at the first guard - which presented as
+  captions that simply stopped. Every step is now time-boxed (bridge 1.5 s, page HTML 2.5 s, track
+  fetch 3 s, timedtext 2.5 s per try) and a busy flag older than 8 s is aged out rather than trusted.
+- **The transcript was stuck behind the recovery work.** Caption lines were only rendered after the
+  marker loop, so one slow window request kept the whole transcript off screen. Lines now render as
+  soon as the cues load; recovery runs afterwards and cannot take the display down with it.
+- **A reset threw away recorded audio.** `wp:whisper-reset` cleared the ring buffer, so the first
+  recovery request after any seek was answered with "outside the audio buffer". Ring entries carry
+  absolute media times, so they stay valid across a seek - the clear is gone.
+- **The engine had two callers at once.** A recovery window could transcribe while a live segment was
+  mid-transcribe on the same ONNX session. Both now run through `runExclusive()`; the window request
+  also waits for the model to load and falls back to Moonshine when Parakeet is unavailable.
+- **Censored words were silently dropped.** `isMarker()` and the tag guard in `applyTextOptions()` had
+  been written with doubled backslashes, so they matched a literal backslash and never matched a
+  marker - YouTube's `[_]` was treated as a caption tag and filtered out. `[_]`, `[__]` and the
+  non-breaking-space form are all recognised now, and the marker survives to the screen.
+- **A line's first word was stranded on its own line.** `breakOnCapital` was splitting caption cues
+  that YouTube had already broken into lines, pushing the rest of the line down one. Caption-driven
+  cues skip that splitter, so lines match the track exactly.
+- **The previous word's animation replayed during silence.** Every hybrid pass rebuilt the cue list,
+  and a rebuild clears and re-renders the cue, restarting the current word's animation. The rebuild now
+  compares a signature (lines, words, swears, first/last time) and returns early when nothing changed.
+
+## 1.6.0
+
+- Caption timing is the caption's own: `tokensFromCues()` takes YouTube's per-word times straight from
+  the track, `toCuesByLine()` keeps YouTube's line breaks, and the display uses them. The local model
+  contributes only the words YouTube censored.
+- Once captions drive the display, segments are sent with `bufferOnly` so the engine records audio for
+  recovery and skips transcription entirely.
+- `hybrid.js` added: marker and noise handling, recovery windows bounded by the words either side of a
+  marker, merging recovered words back with the anchors used as listening points only, and an `nsfw`
+  flag that survives re-wrapping.
+- Offscreen keeps a three-minute rolling buffer of decoded 16 kHz audio and transcribes any buffered
+  span on request (`wp:whisper-window`).
+
+## 1.5.0
+
+- Settings panel names the model actually running (Parakeet TDT 0.6B EN - WebGPU - ready, the Moonshine
+  fallback, or the download in progress) instead of a fixed sentence.
+- Accuracy harness in `testdata/`: a 19-minute talk with its human caption track, served locally at a
+  `/watch` URL so the extension treats it as a real watch page, with capture and comparison scripts.
+
+## 1.4.1
+
+- Segment length 2 s: measured 3.17-4.29x realtime (median 3.7x) against 2.46-2.70x at 1.5 s, with the
+  playhead lag settling at 1.8-3.3 s.
+
+## 1.4.0
+
+- Caching that reuses what is already transcribed: seeking no longer wipes the transcript, a segment is
+  only transcribed when `cacheCovers()` says the span is unknown, and covered stretches are skipped
+  outright. Speaker colours and the multitalker experiment were removed.
+
 ## 1.1.3
 
 - **The preview now uses the page's own style function and font loader** — the two things that made it
