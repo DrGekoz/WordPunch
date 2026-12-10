@@ -498,3 +498,18 @@ h1 {
 .dl-bytes{font-size:9.5px;color:#7f8899;font-variant-numeric:tabular-nums}
 .dl.done .dl-bar > div{background:#4bcf7a}
 .dl.err .dl-bar > div{background:#ff5252}
+
+/* speaker colours */
+.spk-block{margin:6px 0 2px;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.03)}
+.spk-block[hidden]{display:none}
+.spk-head{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:#c6cddb;letter-spacing:.02em}
+.spk-actions{display:flex;gap:5px}
+.mini{width:20px;height:20px;line-height:1;padding:0;border:1px solid var(--line);border-radius:6px;
+  background:rgba(255,255,255,.05);color:#dfe5ee;font-size:13px;cursor:pointer}
+.mini:hover{background:rgba(255,255,255,.12)}
+.spk-note{font-size:9.5px;color:#7f8899;margin:3px 0 6px}
+.spk-list{display:flex;flex-wrap:wrap;gap:6px}
+.spk-item{display:flex;align-items:center;gap:5px;padding:3px 6px 3px 4px;border:1px solid var(--line);
+  border-radius:8px;background:rgba(255,255,255,.03)}
+.spk-item .n{font-size:9.5px;color:#aab3c2}
+.spk-item input[type=color]{width:20px;height:20px;padding:0;border:0;background:none;cursor:pointer}

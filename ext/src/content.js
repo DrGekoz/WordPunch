@@ -138,9 +138,16 @@
     const hide = isActive && !!state.style.hideUpcoming;
     const els = [];
     const charSets = [];
+    const map = state.speakerMap || {};
     cue.words.forEach(function (w, i) {
       const span = document.createElement('span');
       span.className = 'wp-w' + (w.tag ? ' wp-tag' : '');
+      const spkColour = C.wordColour(w, map, state.style);
+      if (spkColour) {
+        span.style.color = spkColour;
+        // the outline keeps dark text readable on light speaker colours
+        span.dataset.spk = String(Number.isFinite(Number(w.spk)) ? Number(w.spk) : 0);
+      }
       const chars = [];
       if (isActive && anim === 'typewriter') {
         // one span per letter so the word can be typed out at its own pace
@@ -706,6 +713,7 @@
     const cues = C.groupCues(LOCAL.words.slice().sort(function (a, b) { return a.start - b.start; }));
     if (!cues.length) return;
     state.rawCues = cues;
+    state.speakerMap = C.speakerColourMap(state.words || LOCAL.words, C.speakerColours(state.style));
     applyTextOptions();
     state.trackLabel = 'local captions';
     state.quality = 'exact';
@@ -1276,8 +1284,30 @@
   watchVideoIdentity();
 
   /* Debug handle for automated verification (read-only use). */
+  // lets a page-level test push a speaker-tagged transcript through the same renderer the engine feeds
+  document.addEventListener('wordpunch-set-words', function (e) {
+    try {
+      const list = JSON.parse((e && e.detail) || '');
+      LOCAL.words = list;
+      rebuildFromLocalWords();
+      // paint it straight away instead of waiting for the playhead to move
+      const v = state.video;
+      if (v && state.timeline && state.timeline.cues.length) {
+        const at = v.currentTime * 1000;
+        const idx = state.timeline.cues.findIndex(function (cue) { return at >= cue.start && at <= cue.end; });
+        renderCue(idx >= 0 ? idx : 0);
+      }
+    } catch (err) { /* ignore */ }
+  });
+
   globalThis.__wordpunchDebug = {
     state: state,
+    // test hook: feed a transcript (with speaker ids) straight into the renderer
+    setWords: function (list) {
+      LOCAL.words = (list || []).slice();
+      rebuildFromLocalWords();
+      return LOCAL.words.length;
+    },
     sync: sync,
     reload: function () { deactivate('debug'); return sync('debug'); }
   };

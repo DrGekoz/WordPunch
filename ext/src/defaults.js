@@ -28,6 +28,8 @@
     localCaptions: false,   // local Whisper in place of YouTube's own captions
     nsfwHighlight: '#FF2D2D',   // only used while local captions are on
     hideUpcoming: true,
+    // speaker colours: assigned in the order people first speak, adjustable in the panel
+    speakers: { enabled: true, colors: ['#FFD400', '#4BC0FF'] },
     showSoundTags: false,
     // Timing trim, in milliseconds. Positive = triggered earlier so the animation lands sooner.
     // byAnim holds a per-animation trim; global shifts everything on top of it.

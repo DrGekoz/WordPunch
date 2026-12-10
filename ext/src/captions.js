@@ -313,7 +313,11 @@
             .trim();
           if (!text) continue;
         }
-        words.push({ text: text, start: w.start, end: w.end, tag: !!tag });
+        // keep the speaker id (and any other passthrough fields) - losing it here was why every
+        // word came out in the first speaker's colour
+        const out = { text: text, start: w.start, end: w.end, tag: !!tag };
+        if (w.spk !== undefined) out.spk = w.spk;
+        words.push(out);
       }
       if (!words.length) continue;
       out.push({
@@ -394,6 +398,52 @@
       return style.nsfwHighlight || '#FF2D2D';
     }
     return '';
+  }
+
+  /* --------------------------------------------------- speaker colours */
+
+  const SPEAKER_PALETTE = ['#FFD400', '#4BC0FF', '#7CE38B', '#FF8AC4', '#C9A6FF', '#FFA45B'];
+
+  /** The colours currently configured, always at least one. */
+  function speakerColours(style) {
+    const list = (style && style.speakers && Array.isArray(style.speakers.colors)) ? style.speakers.colors : [];
+    const clean = list.filter(function (c) { return typeof c === 'string' && c.trim(); });
+    return clean.length ? clean : SPEAKER_PALETTE.slice(0, 2);
+  }
+
+  /**
+   * Colour per speaker, assigned in the order they first speak in the video: whoever talks first gets
+   * colour 1, the next new voice colour 2, and so on. Colours are reused in order once there are more
+   * speakers than configured colours, so adding a fifth voice still shows something sensible.
+   */
+  function speakerColourMap(words, colours) {
+    const palette = (colours && colours.length) ? colours : SPEAKER_PALETTE.slice(0, 2);
+    const map = Object.create(null);
+    let next = 0;
+    for (const w of words || []) {
+      const spk = Number(w && w.spk);
+      const id = Number.isFinite(spk) ? spk : 0;
+      if (!(id in map)) {
+        map[id] = palette[next % palette.length];
+        next++;
+      }
+    }
+    return map;
+  }
+
+  /** The colour a single word should be drawn in, or '' when speaker colouring is off. */
+  function wordColour(word, map, style) {
+    if (style && style.speakers && style.speakers.enabled === false) return '';
+    // one voice means ordinary captions: colouring only starts when a second speaker appears
+    if (!map || Object.keys(map).length < 2) return '';
+    const spk = Number(word && word.spk);
+    const id = Number.isFinite(spk) ? spk : 0;
+    return map[id] || '';
+  }
+
+  function nextSpeakerColour(colours) {
+    const palette = (colours && colours.length) ? colours : SPEAKER_PALETTE.slice(0, 2);
+    return SPEAKER_PALETTE[palette.length % SPEAKER_PALETTE.length];
   }
 
   /* --------------------------------------------------- local transcript bookkeeping */
@@ -649,6 +699,11 @@
     overlayCss: overlayCss,
     cssFor: cssFor,
     isNsfwWord: isNsfwWord,
+    speakerColours: speakerColours,
+    speakerColourMap: speakerColourMap,
+    wordColour: wordColour,
+    nextSpeakerColour: nextSpeakerColour,
+    SPEAKER_PALETTE: SPEAKER_PALETTE,
     videoKeyFor: videoKeyFor,
     mergeWords: mergeWords,
     trimWords: trimWords,

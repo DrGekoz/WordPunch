@@ -147,9 +147,13 @@
     $('breakOnCapital').checked = s.breakOnCapital !== false;
     $('localCaptions').checked = !!s.localCaptions;
     $('nsfwHighlight').value = s.nsfwHighlight || '#FF2D2D';
+    paintSpeakers();
     $('nsfwColourRow').hidden = !s.localCaptions;
     $('localNote').hidden = !s.localCaptions;
     paintDownload(null);
+    if ($('spkAdd')) $('spkAdd').addEventListener('click', addSpeaker);
+    if ($('spkRemove')) $('spkRemove').addEventListener('click', removeSpeaker);
+    paintSpeakers();
     watchDownloads();
     syncDownloadBar();
 
@@ -562,6 +566,68 @@
       });
     } catch (e) { /* ignore */ }
   }
+
+  /* ---- speaker colours ----------------------------------------------------------- */
+
+  const SPK_PALETTE = ['#FFD400', '#4BC0FF', '#7CE38B', '#FF8AC4', '#C9A6FF', '#FFA45B'];
+
+  function speakerList() {
+    const s = state.style;
+    if (!s.speakers) s.speakers = { enabled: true, colors: SPK_PALETTE.slice(0, 2) };
+    if (!Array.isArray(s.speakers.colors) || !s.speakers.colors.length) s.speakers.colors = SPK_PALETTE.slice(0, 2);
+    return s.speakers.colors;
+  }
+
+  function paintSpeakers() {
+    const wrap = $('spkList');
+    if (!wrap) return;
+    const colours = speakerList();
+    wrap.textContent = '';
+    colours.forEach(function (colour, i) {
+      const item = document.createElement('div');
+      item.className = 'spk-item';
+      const num = document.createElement('span');
+      num.className = 'n';
+      num.textContent = String(i + 1);
+      const input = document.createElement('input');
+      input.type = 'color';
+      input.value = colour;
+      input.title = 'Speaker ' + (i + 1) + ' colour';
+      input.addEventListener('input', function (e) {
+        const list = speakerList().slice();
+        list[i] = e.target.value;
+        setStyle({ speakers: { enabled: true, colors: list } });
+      });
+      item.appendChild(num);
+      item.appendChild(input);
+      wrap.appendChild(item);
+    });
+    const sect = $('speakersSection');
+    if (sect) sect.hidden = false;
+  }
+
+  function addSpeaker() {
+    const list = speakerList().slice();
+    if (list.length >= 8) return;
+    const used = {};
+    list.forEach(function (c) { used[String(c).toUpperCase()] = 1; });
+    const next = SPK_PALETTE.find(function (c) { return !used[c.toUpperCase()]; }) ||
+      SPK_PALETTE[list.length % SPK_PALETTE.length];
+    list.push(next);
+    setStyle({ speakers: { enabled: true, colors: list } });
+    paintSpeakers();
+  }
+
+  function removeSpeaker() {
+    const list = speakerList().slice();
+    if (list.length <= 1) return;
+    list.pop();
+    setStyle({ speakers: { enabled: true, colors: list } });
+    paintSpeakers();
+  }
+
+  // read-only handle so the download bar can be exercised without waiting on a 640 MB fetch
+  globalThis.__wordpunchPopup = { paintDownload: function (s) { paintDownload(s); } };
 
   function watchDownloads() {
     chrome.runtime.onMessage.addListener(function (msg) {
