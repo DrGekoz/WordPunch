@@ -775,10 +775,52 @@ setTimeout(() => {
   }
 }, 50);
 
-check('cssFor emits the user shadow with their own offsets, blur and opacity', () => {
+check('cssFor emits the user shadow, scaled for a 900-weight face', () => {
   const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 900, outlineWidth: 0,
     shadowOn: true, shadowX: -3, shadowY: 7, shadowBlur: 12, shadowOpacity: 40, shadowColor: '#102030' });
-  ok(css.indexOf('-3px 7px 12px rgba(16,32,48,0.4)') !== -1, 'shadow uses the configured values');
+  // weight 900 scales offsets and blur by 1.2; no stroke, so nothing is pushed
+  eq(shadowOf(css), '-3.6px 8.4px 14.4px rgba(16,32,48,0.4)', 'shadow follows the weight');
+});
+
+function shadowOf(css) {
+  // the drop shadow is the last layer, but its rgba() has commas of its own, so split on the top level only
+  const m = css.match(/text-shadow:([^;]+)/);
+  if (!m) return '';
+  const body = m[1];
+  let depth = 0;
+  let cut = 0;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) cut = i + 1;
+  }
+  return body.slice(cut).trim();
+}
+
+check('a heavier weight throws a bigger shadow than a light one', () => {
+  const base = { fontSize: 52, fontFamily: 'Montserrat', outlineWidth: 0, shadowOn: true,
+    shadowX: 4, shadowY: 4, shadowBlur: 8, shadowOpacity: 50, shadowColor: '#000000' };
+  const light = shadowOf(C.cssFor(Object.assign({}, base, { fontWeight: 300 })));
+  const heavy = shadowOf(C.cssFor(Object.assign({}, base, { fontWeight: 900 })));
+  eq(heavy, '4.8px 4.8px 9.6px rgba(0,0,0,0.5)', 'heavy scales the offsets and the blur');
+  eq(light, '3.4px 3.4px 6.8px rgba(0,0,0,0.5)', 'light sits at the base 400 factor');
+  ok(parseFloat(heavy) > parseFloat(light), 'heavier is larger');
+});
+
+check('a stroked word pushes the shadow clear of the stroke', () => {
+  const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 400, outlineWidth: 4,
+    outlineColor: '#000000', shadowOn: true, shadowX: 0, shadowY: 6, shadowBlur: 6, shadowOpacity: 50,
+    shadowColor: '#000000' });
+  // weight 400 -> factor .85; stroke 4 -> push 2.4px down, blur 6*.85+4 = 9.1
+  eq(shadowOf(css), '0px 7.5px 9.1px rgba(0,0,0,0.5)', 'pushed down by the stroke, blur widened past it');
+});
+
+check('a shadow with no horizontal offset stays centred horizontally', () => {
+  const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 400, outlineWidth: 4,
+    outlineColor: '#000000', shadowOn: true, shadowX: 0, shadowY: 2, shadowBlur: 2, shadowOpacity: 50,
+    shadowColor: '#000000' });
+  eq(shadowOf(css), '0px 4.1px 5.7px rgba(0,0,0,0.5)', 'x stays at 0 even with a stroke');
 });
 
 check('cssFor leaves the soft shadow alone while the drop shadow is off', () => {

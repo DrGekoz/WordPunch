@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WordPunch - Kinetic YouTube Subtitles",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "Word-by-word animated YouTube subtitles that apply themselves. 1800+ Google Fonts, styles auto-saved locally.",
   "permissions": [
     "offscreen",

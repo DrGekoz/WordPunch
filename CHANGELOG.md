@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.2
+
+- **The drop shadow follows the type.** Weight scales the offsets and the blur (400 is the base, 900
+  throws a 1.2x heavier shadow, lighter weights sit at the base rather than shrinking to nothing), and
+  the outline width both widens the blur and pushes the shadow clear in its own direction, so a 4px
+  stroke no longer sits on top of a shadow that is smaller than it.
+- The shadow stays the last layer of the `text-shadow` stack, so the stroke is painted over it and stays
+  crisp.
+- Four unit tests pin the arithmetic: weight scaling, stroke push, the base weight, and a zero X offset
+  staying centred.
+
 ## 1.7.1
 
 - **Drop shadow, with its own controls.** A toggle plus offset X, offset Y, blur, opacity and colour. It

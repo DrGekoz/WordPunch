@@ -513,8 +513,21 @@
     if (style.shadowOn) {
       const rgb = hexToRgb(style.shadowColor || '#000000');
       const alpha = Math.max(0, Math.min(100, Number(style.shadowOpacity == null ? 55 : style.shadowOpacity))) / 100;
-      dropShadow = (Number(style.shadowX) || 0) + 'px ' + (Number(style.shadowY) || 0) + 'px ' +
-        Math.max(0, Number(style.shadowBlur) || 0) + 'px rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')';
+      // The shadow has to belong to the letterforms it sits behind. A 900-weight face is physically
+      // thicker than a 300 one, so it throws a heavier shadow; and a stroked word grows outward by the
+      // outline width, which will swallow a shadow that is smaller than that. Both are honoured here:
+      // weight scales the offsets and blur, and the stroke widens the blur and pushes the shadow clear.
+      const weight = Math.max(100, Math.min(900, Number(style.fontWeight) || 400));
+      const wf = 0.85 + (Math.min(900, Math.max(400, weight)) - 400) / 500 * 0.35;   // 400 -> .85, 900 -> 1.2
+      const sx = Number(style.shadowX) || 0;
+      const sy = Number(style.shadowY) || 0;
+      const blurIn = Math.max(0, Number(style.shadowBlur) || 0);
+      const push = w * 0.6;                       // clear the stroke, in the shadow's own direction
+      const x = sx === 0 ? 0 : sx * wf + (sx > 0 ? push : -push);
+      const y = sy === 0 ? 0 : sy * wf + (sy > 0 ? push : -push);
+      const blur = blurIn * wf + w;               // blur must exceed the stroke or it never shows past it
+      const px = function (n) { return (Math.round(n * 10) / 10) + 'px'; };
+      dropShadow = px(x) + ' ' + px(y) + ' ' + px(blur) + ' rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')';
     }
     const parts = [];
     if (w > 0) {
