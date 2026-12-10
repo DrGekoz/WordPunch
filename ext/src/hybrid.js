@@ -33,6 +33,17 @@
   }
 
   /**
+   * Loose comparison key for a word.
+   *
+   * The model writes its own punctuation and casing ("Night." vs "night", "f**k" vs "[__]"), so anchors
+   * are compared on letters and digits only. Without this an anchor never matched and the recovered
+   * word was thrown away even though the model had heard it perfectly.
+   */
+  function key(text) {
+    return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+
+  /**
    * Flatten cues into tokens. Each cue's words share the cue's time span, so a token starts out with
    * the cue's start and end; alignment replaces those with real word times where the local model heard
    * something.
@@ -274,16 +285,30 @@
 
       const win = (windows || []).find(function (w) { return w.tokenIndex === i; });
       const heardWords = (heard && heard[i]) || [];
-      const before = win && win.before ? norm(win.before) : '';
-      const after = win && win.after ? norm(win.after) : '';
+      const before = win && win.before ? key(win.before) : '';
+      const after = win && win.after ? key(win.after) : '';
 
       const inner = [];
-      for (const w of heardWords) {
-        const key = norm(w.text);
-        if (!key) continue;
-        if (before && key === before && w.start <= (win.start + 400)) continue;   // the anchor itself
-        if (after && key === after && w.end >= (win.end - 400)) continue;
+      let sawBefore = !before;
+      let sawAfter = !after;
+      for (let h = 0; h < heardWords.length; h++) {
+        const w = heardWords[h];
+        const k = key(w.text);
+        if (!k) continue;
+        // Only the ends of the heard run are anchors; the same word in the middle is real speech.
+        if (before && k === before && h === 0) { sawBefore = true; continue; }
+        if (after && k === after && h === heardWords.length - 1) { sawAfter = true; continue; }
+        if (isMarker(w.text)) continue;                                          // it still only heard a hole
         inner.push(w);
+      }
+      // When an anchor did not appear by text - the model can drop, merge or garble it - fall back to the
+      // shape of the window instead: the first and last words it heard are the two known words either
+      // side, and whatever sits between them is the word that was censored.
+      if ((!sawBefore || !sawAfter) && heardWords.length >= 3) {
+        inner.length = 0;
+        for (let h = 1; h < heardWords.length - 1; h++) {
+          if (!isMarker(heardWords[h].text)) inner.push(heardWords[h]);
+        }
       }
 
       if (!inner.length) {

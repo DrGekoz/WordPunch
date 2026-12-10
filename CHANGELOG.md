@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.5
+
+- **Swear recovery, every link in the chain made fault-tolerant.** Four things could each silently
+  produce "hears nothing": the engine's timestamp unit (seconds vs milliseconds) pinned every word to the
+  end of the window; an anchor written as "So," or "then." never matched the caption's "so"/"then" and the
+  recovered word was discarded; a dropped anchor threw away an otherwise perfect result; and a marker
+  whose narrow window missed the word was never retried with more audio. Now: the unit is detected from
+  the raw values, words with no timestamps are spread evenly across the window, anchors compare on
+  letters and digits only, a missing anchor falls back to the shape of the heard run (first and last are
+  the known words), and every third pass with nothing ever recovered asks for a six-second slice around
+  the marker on screen. The breadcrumb now reports `ok:` alongside `heard:` and the last error.
+- **Lines are cut again when the width changes.** Only the sound-tag and capital settings used to trigger
+  a re-cut, so a new font or size left the old rows in place and the overflow wrapped underneath again.
+  The cut is now keyed to a signature of font, size, weight, tracking and case, and a row that still
+  overflows its box after layout cuts slightly tighter and paints once more, so the extra words always
+  become the next line in time.
+
 ## 1.7.4
 
 - **A long line is cut, not squashed.** The overflow words become the next line, which begins at their

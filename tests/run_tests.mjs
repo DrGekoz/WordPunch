@@ -901,3 +901,63 @@ check('a single word wider than the row is left alone so it can be shrunk instea
   const rows = C.splitCuesToWidth([cue], function () { return 9000; }, 200);
   eq(rows.length, 1, 'nothing to cut');
 });
+
+/* ------------------------------------------------ swear recovery, the matching step */
+
+function markerTokens() {
+  return [
+    { text: 'so', start: 0, end: 400, marker: false, cueId: 0 },
+    { text: '[ __ ]', start: 400, end: 900, marker: true, cueId: 0 },
+    { text: 'then', start: 900, end: 1400, marker: false, cueId: 0 }
+  ];
+}
+
+function winFor() {
+  return [{ tokenIndex: 1, before: 'so', after: 'then', start: 400, end: 900 }];
+}
+
+check('a recovered word replaces the marker and is flagged', () => {
+  const heard = { 1: [
+    { text: 'so', start: 100, end: 380 },
+    { text: 'fucking', start: 420, end: 820 },
+    { text: 'then', start: 940, end: 1200 }
+  ] };
+  const out = H.applyRecovered(markerTokens(), winFor(), heard);
+  eq(out.length, 3, 'the marker is gone, one word in its place');
+  eq(out[1].text, 'fucking');
+  eq(out[1].nsfw, true, 'flagged for the red highlight');
+  eq(out[1].marker, false);
+});
+
+check('anchors are matched even when the model punctuates or capitalises them', () => {
+  const heard = { 1: [
+    { text: 'So,', start: 100, end: 380 },
+    { text: 'fuck.', start: 420, end: 820 },
+    { text: 'Then', start: 940, end: 1200 }
+  ] };
+  const out = H.applyRecovered(markerTokens(), winFor(), heard);
+  eq(out.length, 3, 'still exactly one word recovered');
+  eq(out[1].text, 'fuck.', 'the model punctuation is kept');
+});
+
+check('if the anchors are missing the middle of the heard run is used', () => {
+  const heard = { 1: [
+    { text: 'unclear', start: 100, end: 380 },
+    { text: 'bloody', start: 420, end: 820 },
+    { text: 'mumble', start: 940, end: 1200 }
+  ] };
+  const out = H.applyRecovered(markerTokens(), winFor(), heard);
+  eq(out.length, 3, 'one word in place of the marker');
+  eq(out[1].text, 'bloody', 'taken from between the two known ends');
+});
+
+check('a model that only hears another hole leaves the marker alone', () => {
+  const heard = { 1: [
+    { text: 'so', start: 100, end: 380 },
+    { text: '[_]', start: 420, end: 820 },
+    { text: 'then', start: 940, end: 1200 }
+  ] };
+  const out = H.applyRecovered(markerTokens(), winFor(), heard);
+  eq(out[1].marker, true, 'the transcript stays honest about the gap');
+  eq(out[1].text, '[ __ ]');
+});

@@ -221,6 +221,18 @@
     root.appendChild(block);
     // last resort: a lone word wider than the row still has to fit
     for (const line of builtRows) fitLineToRow(line);
+
+    /* If a row still overflows its box, the measurement was optimistic: cut the rows a little tighter
+       and paint once more, so the overflow becomes the next line in time instead of wrapping under. */
+    const rootW = state.root ? state.root.clientWidth : 0;
+    const over = rootW && builtRows.some(function (l) { return l.scrollWidth > rootW + 1; });
+    if (over && !state._repairing) {
+      state._repairing = true;
+      state._limitBias = Math.max(0.80, (state._limitBias || 1) * 0.96);
+      applyTextOptions();
+      state._repairing = false;
+      return;
+    }
     root.classList.add('wp-visible');
     state.block = block;
     state.line = activeLine;
@@ -1058,6 +1070,7 @@
         });
         if (res && res.words && res.words.length) {
           HYBRID.heard[w.tokenIndex] = res.words;
+          HYBRID.okCount = (HYBRID.okCount || 0) + 1;
         } else {
           const why = (res && (res.error || 'empty')) || 'no-reply';
           // Timing accidents and a not-yet-ready engine are not the marker's fault: those passes must
@@ -1070,7 +1083,33 @@
           HYBRID.lastWinError = why + ' @' + w.start + 'ms';
         }
       }
+      /* Last resort. A marker is on screen and nothing has ever come back, so stop relying on anchor
+         geometry: ask for a wide slice around that marker - the model can hear a word in six seconds
+         even when it missed it in one and a half - and take what comes back. */
+      HYBRID.attempts = (HYBRID.attempts || 0) + (pending.length ? 1 : 0);
+      if (!HYBRID.okCount && pending.length && HYBRID.attempts % 3 === 0) {
+        const near = pending.filter(function (w) { return w.end >= newest - 40000; }).slice(-1)[0];
+        if (near) {
+          try {
+            const res = await withTimeout(new Promise(function (resolve) {
+              chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-window',
+                startMs: Math.max(0, Math.round(near.start - 2500)), endMs: Math.round(near.end + 2500),
+                session: LOCAL.session }, function (x) { void chrome.runtime.lastError; resolve(x); });
+              setTimeout(function () { resolve(null); }, 8000);
+            }), 8500, null);
+            if (res && res.words && res.words.length) {
+              HYBRID.heard[near.tokenIndex] = res.words;
+              HYBRID.okCount = 1;
+              HYBRID.note += ' wide-ok';
+            } else {
+              HYBRID.note += ' wide:' + String((res && (res.error || 'empty')) || 'no-reply').slice(0, 40);
+            }
+          } catch (e) { HYBRID.note += ' wide-threw'; }
+        }
+      }
+
       HYBRID.note = 'cues:' + cues.length + ' markers:' + wins.length + ' heard:' + Object.keys(HYBRID.heard).length +
+        (HYBRID.okCount ? ' ok:' + HYBRID.okCount : '') +
         (HYBRID.lastWinError ? ' last:' + HYBRID.lastWinError : '');
       const merged = H.applyRecovered(toks, wins, HYBRID.heard);
       LOCAL.hybridCues = H.toCuesByLine(merged);
@@ -1331,6 +1370,18 @@
    * The probe is a real .wp-line with the live inline style, laid out off-screen with no wrapping, so
    * what it measures is exactly what the overlay will paint - font, weight, letter-spacing, uppercase.
    */
+  /**
+   * What decides how wide a line paints.
+   *
+   * Changing the face, size, weight, tracking or case changes every row's width, so the rows have to be
+   * cut again - otherwise the old cuts are kept and the overflow wraps underneath the line again.
+   */
+  function widthSig() {
+    const st = state.style;
+    return [st.fontFamily, st.fontSize, st.fontWeight, st.letterSpacing || 0, st.uppercase ? 1 : 0,
+      st.padding || 0].join('|');
+  }
+
   function rowProbe() {
     if (!state.root) return null;
     let p = state._probe;
@@ -1360,7 +1411,7 @@
     const st = state.style;
     const boxed = st.backgroundColor && st.backgroundColor !== 'transparent';
     const pad = boxed ? (st.padding || 6) * 3.2 : 2;
-    return Math.max(60, state.root.clientWidth - pad);
+    return Math.max(60, (state.root.clientWidth - pad) * (state._limitBias || 1));
   }
 
   /**
@@ -1396,6 +1447,8 @@
     if (state.style.breakOnCapital && !state.captionLines) cues = C.splitCuesAtCapitals(cues);
     // cut over-long cues into a following line instead of shrinking the type
     if (state.root) cues = splitCuesToRows(cues);
+    state._widthSig = widthSig();
+    state._limitBias = state._limitBias || 1;
     state.cues = cues;
     state.timeline = cues.length ? new C.Timeline(cues) : null;
     state.wordLevel = C.Timeline.wordLevel(cues);
@@ -1593,8 +1646,14 @@
     const prev = state.style;
     state.style = next || state.style;
     if (prev.fontFamily !== state.style.fontFamily || prev.fontWeight !== state.style.fontWeight) ensureFont();
+    if (prev.fontFamily !== state.style.fontFamily || prev.fontSize !== state.style.fontSize ||
+        prev.fontWeight !== state.style.fontWeight || prev.letterSpacing !== state.style.letterSpacing ||
+        prev.uppercase !== state.style.uppercase || prev.padding !== state.style.padding) {
+      state._limitBias = 1;                       // a new width deserves a fresh measurement
+    }
     if ((prev.showSoundTags !== state.style.showSoundTags ||
-         prev.breakOnCapital !== state.style.breakOnCapital) && state.rawCues.length) applyTextOptions();
+         prev.breakOnCapital !== state.style.breakOnCapital ||
+         widthSig() !== state._widthSig) && state.rawCues.length) applyTextOptions();
     if (state.root) applyRootStyle();
 
     // The master switch (and the per-page switches) live here: off must tear the overlay down,

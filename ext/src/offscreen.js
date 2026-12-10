@@ -212,6 +212,21 @@ function normWords(words, startMediaMs, spanMediaMs, windowMs) {
   const out = [];
   const span = spanMediaMs > 0 ? spanMediaMs : windowMs;
   const scale = windowMs > 0 ? span / windowMs : 1;
+  // Engines do not agree on units: transformers.js gives seconds, another build gives milliseconds, and
+  // a run with no timestamps at all gives none. Detect the mismatch from the raw values rather than
+  // trusting one convention, or every word lands pinned to the end of the window and nothing matches.
+  let unit = 1;                       // seconds -> ms
+  {
+    const raw = [];
+    for (const w of words || []) {
+      const ts = w && (w.timestamp || w.timestamps || []);
+      const v = typeof ts[0] === 'number' ? ts[0] : (typeof w.start_time === 'number' ? w.start_time : (typeof w.start === 'number' ? w.start : null));
+      if (typeof v === 'number') raw.push(v);
+    }
+    const spanSec = span > 0 ? span / 1000 : 0;
+    const peak = raw.length ? Math.max.apply(null, raw) : 0;
+    if (spanSec && peak > spanSec * 1.8) unit = 0.001;    // they were milliseconds
+  }
   for (const w of words || []) {
     const text = String((w && w.text) || '').trim();
     if (!text) continue;
@@ -223,19 +238,30 @@ function normWords(words, startMediaMs, spanMediaMs, windowMs) {
     if (end == null && typeof w.end_time === 'number') end = w.end_time;
     if (start == null && typeof w.start === 'number') start = w.start;
     if (end == null && typeof w.end === 'number') end = w.end;
-    if (start == null) continue;
+    if (start == null) {
+      out.push({ text: text, start: null, end: null });      // placed below, evenly
+      continue;
+    }
     // Clamp into the segment's own window. An engine can emit a timestamp slightly past the audio it
     // was given, and once that is scaled by the playback rate it lands minutes into the future - which
     // is exactly what a cue racing ahead of the playhead looks like.
     const maxMs = startMediaMs + span;
-    let sMs = Math.round(startMediaMs + start * 1000 * scale);
-    let eMs = Math.round(startMediaMs + (end == null ? start + 0.24 : end) * 1000 * scale);
+    let sMs = Math.round(startMediaMs + start * 1000 * unit * scale);
+    let eMs = Math.round(startMediaMs + (end == null ? start + (0.24 * unit) : end) * 1000 * unit * scale);
     if (sMs > maxMs) sMs = maxMs;
     if (eMs > maxMs) eMs = maxMs;
     if (sMs < startMediaMs) sMs = startMediaMs;
     if (eMs <= sMs) eMs = sMs + 80;
     if (eMs > maxMs) eMs = maxMs;
     out.push({ text: text, start: sMs, end: eMs });
+  }
+  if (out.length && out.some(function (w) { return w.start == null; })) {
+    const step = span > 0 ? span / out.length : 250;
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].start != null) continue;
+      out[i].start = Math.round(startMediaMs + i * step);
+      out[i].end = Math.round(startMediaMs + (i + 1) * step);
+    }
   }
   return out;
 }
