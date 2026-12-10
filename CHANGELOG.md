@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.13
+
+- Reflow now replaces the previous caption block instead of leaving it behind. The typewriter caret
+  follows the last revealed letter without changing the line width; overflow still uses a hidden copy.
+- Buffer-only audio capture no longer depends on a loaded model. Recovery uses the recording's media
+  timestamps at higher playback rates, and audio from another video cannot fill the current caption.
+- If Parakeet on WebGPU fails, try Moonshine's WASM transcription and use the text it actually returns.
+  Only a reply that fills the marker counts as a recovery.
+- Includes the earlier local changes that moved the caption-mode check into scope and rejoined YouTube's
+  split `[ __ ]` markers. The diagnostics report the engine and buffered segment count.
+
 ## 1.7.10
 
 - **No second typing caret.** Splitting a cue at paint time wrote into the live line to measure it, which

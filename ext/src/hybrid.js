@@ -19,7 +19,7 @@
   /** A marker is YouTube's stand-in for a swear: [_], [__], [___] ... */
   function isMarker(text) {
     // YouTube writes these as [_], [__] and sometimes with non-breaking spaces: [\u00a0__\u00a0]
-    return /^\[\s*_+\s*\]$/.test(String(text || '').trim());
+    return /^\[\s*_+\s*\][.,!?;:…]*$/.test(String(text || '').trim());
   }
 
   /** Strip caption furniture that is not speech: [Music], [Applause], (laughs), speaker labels. */
@@ -43,6 +43,32 @@
     return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   }
 
+  /** YouTube may split an underscore mask across words, including the bracket or punctuation. */
+  function joinMarkerWords(words) {
+    const out = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      const head = /^\[(_*)$/.exec(w.text.trim());
+      if (head) {
+        let body = head[1];
+        for (let j = i + 1; j < words.length; j++) {
+          const part = words[j].text.trim();
+          const tail = /^(_*)\]([.,!?;:…]*)$/.exec(part);
+          if (tail && (body || tail[1])) {
+            out.push(Object.assign({}, w, { text: '[' + body + tail[1] + ']' + tail[2], end: words[j].end }));
+            i = j;
+            break;
+          }
+          if (!/^_+$/.test(part)) break;
+          body += part;
+        }
+        if (words[i] !== w) continue;
+      }
+      out.push(w);
+    }
+    return out;
+  }
+
   /**
    * Flatten cues into tokens. Each cue's words share the cue's time span, so a token starts out with
    * the cue's start and end; alignment replaces those with real word times where the local model heard
@@ -58,9 +84,10 @@
         .trim()
         .split(' ')
         .filter(function (w) { return w.length; });
-      for (const w of words) {
-        if (isNoise(w)) continue;
-        tokens.push({ text: w, start: start, end: end, marker: isMarker(w), cueStart: start, cueEnd: end });
+      const joined = joinMarkerWords(words.map(function (w) { return { text: w, start: start, end: end }; }));
+      for (const w of joined) {
+        if (isNoise(w.text)) continue;
+        tokens.push({ text: w.text, start: start, end: end, marker: !!w.marker || isMarker(w.text), cueStart: start, cueEnd: end });
       }
     }
     return tokens;
@@ -80,13 +107,16 @@
       const cueEnd = Math.max(cueStart + 1, Number(cue.end) || cueStart + 1);
       const words = (cue.words && cue.words.length) ? cue.words : null;
       if (words) {
-        for (const w of words) {
+        const joined = joinMarkerWords(words.map(function (w) {
+          return { text: String(w.text), start: Number(w.start) || cueStart, end: Number(w.end) || 0 };
+        }));
+        for (const w of joined) {
           if (isNoise(w.text)) continue;
           tokens.push({
             text: String(w.text),
             start: Math.round(Number(w.start) || cueStart),
             end: Math.round(Number(w.end) || (Number(w.start) || cueStart) + 120),
-            marker: isMarker(w.text),
+            marker: !!w.marker || isMarker(w.text),
             cueId: cueId,
             cueStart: cueStart,
             cueEnd: cueEnd
@@ -95,7 +125,8 @@
         return;
       }
       const parts = String(cue.text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-      const live = parts.filter(function (t) { return !isNoise(t); });
+      const live = joinMarkerWords(parts.map(text => ({ text: text })))
+        .map(w => w.text).filter(t => !isNoise(t));
       const step = (cueEnd - cueStart) / Math.max(1, live.length);
       live.forEach(function (t, i) {
         tokens.push({
@@ -270,6 +301,34 @@
    * (matched by text, and by being outside the marker span) so nothing is duplicated, and everything
    * that remains between them takes the marker's place and is flagged as a swear.
    */
+  function recoverWindow(win, heardWords) {
+    const before = key(win && win.before);
+    const after = key(win && win.after);
+    const isSpeech = w => !isMarker(w.text) && !!key(w.text);
+    const words = (heardWords || []);
+    const keys = words.map(w => key(w.text));
+    if (before && after) {
+      const a = keys.indexOf(before);
+      const b = keys.lastIndexOf(after);
+      if (a >= 0 && b > a) return words.slice(a + 1, b).filter(isSpeech);
+      if (a >= 0 && a === b) return [];
+    }
+    const first = before ? keys.indexOf(before) : -1;
+    const last = after ? keys.lastIndexOf(after) : -1;
+    if (first >= 0 || last >= 0) {
+      const from = first >= 0 ? first + 1 : 0;
+      const to = last >= 0 ? last : words.length;
+      // If only one of two anchors was heard, use the candidate nearest that anchor; the
+      // remainder could be outside the hole. A pure anchor-only reply is never a recovery.
+      const middle = words.slice(from, to).filter(w => isSpeech(w) && key(w.text) !== before && key(w.text) !== after);
+      if (before && after) return first >= 0 ? middle.slice(0, 1) : middle.slice(-1);
+      return middle;
+    }
+    // When both surrounding tokens were garbled, use the middle of a context-bearing run.
+    if ((before || after) && words.length >= 3) return words.slice(1, -1).filter(isSpeech);
+    return words.filter(isSpeech);
+  }
+
   function applyRecovered(tokens, windows, heard) {
     // heard: { [tokenIndex]: [{text, start, end}] }
     const out = [];
@@ -285,31 +344,7 @@
 
       const win = (windows || []).find(function (w) { return w.tokenIndex === i; });
       const heardWords = (heard && heard[i]) || [];
-      const before = win && win.before ? key(win.before) : '';
-      const after = win && win.after ? key(win.after) : '';
-
-      const inner = [];
-      let sawBefore = !before;
-      let sawAfter = !after;
-      for (let h = 0; h < heardWords.length; h++) {
-        const w = heardWords[h];
-        const k = key(w.text);
-        if (!k) continue;
-        // Only the ends of the heard run are anchors; the same word in the middle is real speech.
-        if (before && k === before && h === 0) { sawBefore = true; continue; }
-        if (after && k === after && h === heardWords.length - 1) { sawAfter = true; continue; }
-        if (isMarker(w.text)) continue;                                          // it still only heard a hole
-        inner.push(w);
-      }
-      // When an anchor did not appear by text - the model can drop, merge or garble it - fall back to the
-      // shape of the window instead: the first and last words it heard are the two known words either
-      // side, and whatever sits between them is the word that was censored.
-      if ((!sawBefore || !sawAfter) && heardWords.length >= 3) {
-        inner.length = 0;
-        for (let h = 1; h < heardWords.length - 1; h++) {
-          if (!isMarker(heardWords[h].text)) inner.push(heardWords[h]);
-        }
-      }
+      const inner = recoverWindow(win, heardWords);
 
       if (!inner.length) {
         // nothing recovered: keep the marker so the transcript is honest about the gap
@@ -370,6 +405,7 @@
     alignTokens: alignTokens,
     interpolate: interpolate,
     recoveryWindows: recoveryWindows,
+    recoverWindow: recoverWindow,
     applyRecovered: applyRecovered,
     toCues: toCues,
     norm: norm

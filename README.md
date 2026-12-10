@@ -19,7 +19,11 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
   TikTok, Hormozi, MrBeast, Neon, Pixel, VHS, Horror, News, Quiet and more. Filter them by All /
   Built-in / Yours or search by name or font, and press **+** to save whatever you have built as your
   own named preset (delete one by hovering it).
-- **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none.
+- **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none. The
+  typewriter caret follows the last revealed letter without taking up room in the caption row.
+- **Censored-word recovery:** With local captions enabled, speech recognition runs on the device to
+  fill gaps left by YouTube's caption track. If WebGPU inference fails, WordPunch can try Moonshine
+  on WASM. Recorded audio is available only after playback reaches it, so rewind to see a late recovery.
 - **Drop stuttering** shows a word repeated in a row only once, and **Remove ums and ahs** cuts the verbal
   tics — both keep the caption's own timing, and a cue made entirely of a stutter or filler disappears.
 - **Re-animate stutters** sits under Drop stuttering: the collapsed word still animates again for every
