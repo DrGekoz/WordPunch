@@ -231,6 +231,31 @@
     document.dispatchEvent(new CustomEvent('wordpunch:tracks', { detail: detail }));
   });
 
+  /* The audio-only streams, so WordPunch can listen ahead of playback instead of waiting for the
+     audio to arrive. Only the fields needed to fetch byte ranges are passed across. */
+  document.addEventListener('wordpunch:request-audio', function () {
+    let detail = 'null';
+    try {
+      const l = current();
+      const pr = l && l.pr;
+      const formats = (pr && pr.streamingData && pr.streamingData.adaptiveFormats) || [];
+      const audio = formats.filter(function (f) {
+        return f && /^audio\//.test(String(f.mimeType || ''));
+      }).map(function (f) {
+        return {
+          itag: f.itag,
+          mimeType: f.mimeType,
+          bitrate: f.bitrate,
+          url: f.url || '',
+          initRange: (f.initRange && f.initRange.start != null) ? (f.initRange.start + '-' + f.initRange.end) : '',
+          indexRange: (f.indexRange && f.indexRange.start != null) ? (f.indexRange.start + '-' + f.indexRange.end) : ''
+        };
+      });
+      detail = JSON.stringify({ videoId: l ? l.videoId : '', formats: audio });
+    } catch (e) { /* leave it null */ }
+    document.dispatchEvent(new CustomEvent('wordpunch:audio', { detail: detail }));
+  });
+
   document.addEventListener('wordpunch:request-timedtext', function () {
     const id = currentVideoId();
     let detail = 'null';

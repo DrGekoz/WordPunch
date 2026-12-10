@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.0
+
+- **Censored words are read ahead of playback.** The page bridge now exposes the audio-only stream (its
+  URL, init range and index range) from the player response. `src/prefetch.js` reads the stream's own
+  `sidx` table of contents, fetches only the byte range covering a marker, lets the browser decode it
+  through Media Source Extensions into a silent element (gain 0, so nothing is heard), and captures the
+  samples at 16 kHz. The model therefore hears the swear before the video reaches it instead of after.
+- **The live buffer stays as the fallback.** If the stream cannot be read (no index, refused range, a
+  codec the browser will not decode, autoplay refused), `probe()` resolves null and the window request
+  falls back to the rolling buffer, which now also asks as soon as the marker itself has been heard
+  rather than waiting for the following word.
+- `https://*.googlevideo.com/*` added to host permissions, which the range reads require.
+
 ## 1.6.5
 
 - **A page starts on its own.** The first activation could be decided before the saved style had

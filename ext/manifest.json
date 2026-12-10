@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WordPunch - Kinetic YouTube Subtitles",
-  "version": "1.6.5",
+  "version": "1.7.0",
   "description": "Word-by-word animated YouTube subtitles that apply themselves. 1800+ Google Fonts, styles auto-saved locally.",
   "permissions": [
     "offscreen",
@@ -16,7 +16,8 @@
     "https://fonts.gstatic.com/*",
     "https://huggingface.co/*",
     "https://www.youtube.com/*",
-    "http://127.0.0.1:8801/*"
+    "http://127.0.0.1:8801/*",
+    "https://*.googlevideo.com/*"
   ],
   "background": {
     "service_worker": "src/background.js"

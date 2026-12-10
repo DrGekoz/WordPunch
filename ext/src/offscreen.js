@@ -12,6 +12,7 @@
  * The content script taps the video element's audio track, records short self-contained segments and
  * sends them here; this file decodes them to 16 kHz mono and returns word-level timestamps.
  */
+import { Prefetch } from './prefetch.js';
 import { fromHub } from '../vendor/parakeet/src/index.js';
 import { pipeline, env } from '../vendor/transformers.min.js';
 
@@ -256,6 +257,24 @@ async function handleWindow(msg) {
                       ' is outside the audio buffer (have ' + Math.round(first) + '-' + Math.round(last) + ')');
     }
   }
+  // Look-ahead first: the audio for a marker can be decoded from the stream before playback reaches
+  // it, which is the difference between hearing the swear and hearing it too late to help.
+  let ahead = null;
+  try { ahead = await Prefetch.probe(startMs, endMs); } catch (e) { ahead = null; }
+  if (ahead && ahead.length) {
+    const resAhead = await runExclusive(function () {
+      const engineA = parakeetModel || moonshinePipe;
+      return engineA.transcribe(ahead, SAMPLE_RATE, { returnTimestamps: true });
+    });
+    const wordsAhead = normWords((resAhead && (resAhead.words || resAhead.chunks)) || [], startMs,
+      endMs - startMs, endMs - startMs);
+    if (wordsAhead.length) {
+      respond({ ok: true, words: wordsAhead, session: msg.session, engine: (parakeetModel ? 'parakeet' : 'moonshine'),
+        source: 'ahead', heardMs: heardMs });
+      return;
+    }
+  }
+
   const slice = sliceAudio(startMs, endMs);
   if (!slice) throw new Error('window ' + Math.round(msg.startMs || 0) + '-' + Math.round(msg.endMs || 0) +
     ' is outside the audio buffer');
@@ -410,6 +429,13 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
       rms: Math.round(lastRms * 10000) / 10000,
       heardMs: heardMs
     });
+    return true;
+  }
+
+  if (msg.type === 'wp:prefetch-set') {
+    let ok = false;
+    try { ok = Prefetch.setFormats((msg.formats || []), msg.url || ''); } catch (e) { ok = false; }
+    respond({ ok: !!ok });
     return true;
   }
 

@@ -319,6 +319,41 @@
 
   /* ------------------------------------------------------------- caption source */
 
+  /** The audio-only stream URLs, so the engine can listen ahead of the playhead. */
+  function requestAudioInfo() {
+    return new Promise(function (resolve) {
+      let settled = false;
+      const onMsg = function (e) {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('wordpunch:audio', onMsg);
+        try { resolve(JSON.parse(e.detail)); } catch (err) { resolve(null); }
+      };
+      document.addEventListener('wordpunch:audio', onMsg);
+      document.dispatchEvent(new Event('wordpunch:request-audio'));
+      setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('wordpunch:audio', onMsg);
+        resolve(null);
+      }, 1500);
+    });
+  }
+
+  /** Hand the audio streams to the engine once per video, so censored words can be read ahead. */
+  function startPrefetch() {
+    if (LOCAL.prefetchFor === LOCAL.videoKey) return;
+    LOCAL.prefetchFor = LOCAL.videoKey;
+    requestAudioInfo().then(function (info) {
+      const formats = (info && info.formats) || [];
+      if (!formats.length) { HYBRID.note += ' no-audio'; return; }
+      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:prefetch-set', formats: formats }, function (res) {
+        void chrome.runtime.lastError;
+        HYBRID.note += (res && res.ok) ? ' ahead-on' : ' ahead-off';
+      });
+    });
+  }
+
   function requestTracks() {
     return new Promise(function (resolve) {
       let settled = false;
@@ -947,6 +982,7 @@
       LOCAL.hybridCues = H.toCuesByLine(merged0);
       LOCAL.hybridKey = LOCAL.videoKey;
       renderHybrid();
+      startPrefetch();
       // Load the speech model now rather than when the first censored word arrives: the download and
       // WebGPU setup take long enough that the marker would otherwise be gone before it is ready.
       if (!LOCAL.warmSent) {
@@ -979,7 +1015,9 @@
         .filter(function (w) {
           if (HYBRID.heard[w.tokenIndex]) return false;
           if ((HYBRID.tries[w.tokenIndex] || 0) >= 3) return false;
-          return w.end <= newest;                             // only what has actually been heard
+          // Option 3 of the fallback: the marker itself only has to have been heard. The window may
+          // run past the playhead, in which case the engine clamps it to the audio it holds.
+          return w.start <= newest;
         })
         .sort(function (a, b) { return b.end - a.end; });
 
