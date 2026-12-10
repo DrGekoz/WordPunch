@@ -72,6 +72,7 @@
       outlineWidth: 0, outlineColor: 'transparent', accentColor: '#FFFFFF', animation: 'none',
       uppercase: false,
     dropStutter: false,       // a word repeated in a row is shown once
+    reanimStutter: false,     // ...and its animation replays once per repetition
     dropFillers: false,       // um, uh, ah and friends are removed shadowIntensity: 0.35, letterSpacing: 0, positionBottom: 8
     },
     cinematic: {

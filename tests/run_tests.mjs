@@ -1008,3 +1008,28 @@ check('both toggles together keep the caption honest', () => {
   eq(out[0].text, 'the cat');
   eq(out[0].words[0].start, 200, 'the kept word keeps its own start');
 });
+
+check('a collapsed stutter remembers how many times it was said', () => {
+  const cues = [{ start: 0, end: 600, words: [
+    { t: 'no', start: 0, end: 200 }, { t: 'no', start: 200, end: 400 }, { t: 'no', start: 400, end: 600 } ] }];
+  const out = C.cleanCues(cues, { dropStutter: true });
+  eq(out[0].words.length, 1, 'shown once');
+  eq(out[0].words[0].repeats, 3, 'but remembered three times, so the animation can replay');
+});
+
+check('a repetition across cues counts towards the same word', () => {
+  const cues = [
+    { start: 0, end: 400, words: [{ t: 'stop', start: 0, end: 400 }] },
+    { start: 400, end: 800, words: [{ t: 'stop', start: 400, end: 800 }] }
+  ];
+  const out = C.cleanCues(cues, { dropStutter: true });
+  eq(out.length, 1, 'the empty second cue is gone');
+  eq(out[0].words[0].repeats, 2, 'the kept word knows it was said twice');
+  eq(out[0].words[0].end, 800, 'and holds both times');
+});
+
+check('a word said once has no repeat count to replay', () => {
+  const cues = [{ start: 0, end: 200, words: [{ t: 'hello', start: 0, end: 200 }] }];
+  const out = C.cleanCues(cues, { dropStutter: true });
+  eq(out[0].words[0].repeats, undefined, 'nothing to replay');
+});

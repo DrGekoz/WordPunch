@@ -121,6 +121,18 @@
 
   /* ----------------------------------------------------------------- controls */
 
+  /** The replay toggle only means anything while stutters are being collapsed. */
+  function paintReanimRow(dropStutter) {
+    const row = $('reanimRow');
+    if (!row) return;
+    const on = !!dropStutter;
+    row.classList.toggle('sub-off', !on);
+    row.title = on ? "Replay the word's animation for each repetition"
+      : 'Turn on Drop stuttering first';
+    const box = $('reanimStutter');
+    if (box) box.disabled = !on;
+  }
+
   function paintRangeFill(el) {
     if (!el || el.type !== 'range') return;
     const min = Number(el.min || 0);
@@ -181,6 +193,8 @@
     $('accentColor').value = toHex(s.accentColor);
     $('uppercase').checked = !!s.uppercase;
     $('dropStutter').checked = !!s.dropStutter;
+    $('reanimStutter').checked = !!s.reanimStutter;
+    paintReanimRow(s.dropStutter);
     $('dropFillers').checked = !!s.dropFillers;
     const chip = $('verChip');
     if (chip) chip.textContent = 'v' + chrome.runtime.getManifest().version;
@@ -874,7 +888,11 @@
     $('videosOn').addEventListener('change', function (e) { setStyle({ videosOn: e.target.checked }, true); });
     $('shortsOn').addEventListener('change', function (e) { setStyle({ shortsOn: e.target.checked }, true); });
     $('uppercase').addEventListener('change', function (e) { setStyle({ uppercase: e.target.checked }); });
-    $('dropStutter').addEventListener('change', function (e) { setStyle({ dropStutter: e.target.checked }); });
+    $('dropStutter').addEventListener('change', function (e) {
+      setStyle({ dropStutter: e.target.checked });
+      paintReanimRow(e.target.checked);
+    });
+    $('reanimStutter').addEventListener('change', function (e) { setStyle({ reanimStutter: e.target.checked }); });
     $('dropFillers').addEventListener('change', function (e) { setStyle({ dropFillers: e.target.checked }); });
     $('hideUpcoming').addEventListener('change', function (e) { setStyle({ hideUpcoming: e.target.checked }); });
     $('recoverSwears').addEventListener('change', function (e) { setStyle({ recoverSwears: e.target.checked }); });

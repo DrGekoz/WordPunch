@@ -260,8 +260,9 @@
         const nsfwColour = C.highlightColour(el.textContent, state.style);
         if (nsfwColour) el.style.color = nsfwColour;
         else if (el.style.color) el.style.color = '';
-      } else if (el.style.color) {
-        el.style.color = '';
+      } else {
+        if (el.style.color) el.style.color = '';
+        if (el.style.animationIterationCount) el.style.animationIterationCount = '';   // reset the replay count
       }
     }
 
@@ -284,7 +285,20 @@
       return;
     }
 
-    if (anim === 'karaoke' || anim === 'none') return;
+    if (anim === 'karaoke' || anim === 'none') {
+      // karaoke highlights without keyframes, so a replayed stutter pulses instead
+      if (state.style.reanimStutter && idx >= 0 && state.wordEls[idx]) {
+        const w = cue.words[idx];
+        if (w && w.repeats > 1) {
+          const el = state.wordEls[idx];
+          el.style.animationIterationCount = String(w.repeats);
+          el.classList.remove('wp-a-pop');
+          void el.offsetWidth;
+          el.classList.add('wp-a-pop');
+        }
+      }
+      return;
+    }
 
     const cls = WORD_ANIM[anim];
     if (cls && wordChanged && idx >= 0 && state.wordEls[idx]) {
@@ -294,6 +308,11 @@
       const el = state.wordEls[idx];
       el.classList.remove('wp-a-pop', 'wp-a-slide', 'wp-a-bounce');
       void el.offsetWidth;
+      // A collapsed stutter still happened out loud: replay the motion once for each repetition, so the
+      // single word animates again the second and third time it was said.
+      const reps = (cue.words[idx] && cue.words[idx].repeats) || 1;
+      const replay = state.style.reanimStutter && reps > 1;
+      el.style.animationIterationCount = replay ? String(reps) : '';
       el.classList.add(cls);
     }
   }

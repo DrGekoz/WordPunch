@@ -573,6 +573,7 @@
     if (!dropStutter && !dropFillers) return cues || [];
     const out = [];
     let prevKey = null;
+    let prevWord = null;
     for (let i = 0; i < (cues || []).length; i++) {
       const cue = cues[i];
       const words = cue && cue.words;
@@ -581,14 +582,20 @@
       for (let w = 0; w < words.length; w++) {
         const word = words[w];
         const k = spokenKey(word.t);
-        if (!k) { kept.push(word); continue; }
+        if (!k) { kept.push(word); prevWord = word; continue; }
         if (dropFillers && FILLERS.has(k)) continue;
         if (dropStutter && k === prevKey) {
-          const last = kept[kept.length - 1];
-          if (last) last.end = Math.max(last.end || 0, word.end || 0);   // the kept word holds the time
+          // The repeat may be the first word of this cue, in which case the word it repeats is the last
+          // one of the cue before - so the count and the time go on that word, not on this cue.
+          const target = prevWord;
+          if (target) {
+            target.end = Math.max(target.end || 0, word.end || 0);        // the kept word holds the time
+            target.repeats = (target.repeats || 1) + 1;                   // remembered, so it can replay
+          }
           continue;
         }
         kept.push(word);
+        prevWord = word;
         prevKey = k;
       }
       if (!kept.length) continue;                                        // the whole cue was a stutter

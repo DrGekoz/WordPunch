@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.8
+
+- **Re-animate stutters**: a sub-toggle under Drop stuttering. The collapsed word still animates once for
+  every repetition that was actually spoken - `animation-iteration-count` is set to the repeat count, and
+  in karaoke mode (which has no keyframes of its own) the word pulses instead. The count is cleared again
+  as soon as the playhead leaves the word.
+- The repeat count is recorded while collapsing, including when the repetition is the first word of the
+  *next* cue: in that case the count and the time go on the word in the cue before, which is the one still
+  on screen.
+- The sub-toggle is indented under Drop stuttering, greyed out and disabled while that is off, since a
+  replay only means something if the repeats were collapsed.
+
 ## 1.7.7
 
 - **Drop stuttering.** A word repeated in a row - twice or more, including across two caption cues - is

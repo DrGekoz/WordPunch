@@ -22,6 +22,8 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
 - **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none.
 - **Drop stuttering** shows a word repeated in a row only once, and **Remove ums and ahs** cuts the verbal
   tics — both keep the caption's own timing, and a cue made entirely of a stutter or filler disappears.
+- **Re-animate stutters** sits under Drop stuttering: the collapsed word still animates again for every
+  repetition that was said out loud, so a triple "no no no" pulses three times over one word.
 - **Lines shown: 1–4** (default 1), and the count is exact: a cue that will not fit one row is cut, and
   the words that did not fit arrive as the next line straight after — the type stays the size you chose. With *Hide upcoming words* on, extra lines are a hold window — the active line sits at the bottom and earlier lines stay above it; nothing is printed before it is spoken.
 - **Separate switches** for videos and Shorts, plus `Alt+S` and a master switch.

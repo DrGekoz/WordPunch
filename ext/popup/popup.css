@@ -611,3 +611,9 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
   color: var(--muted);
   letter-spacing: .2px;
 }
+
+/* a sub-toggle, indented under the setting it depends on */
+.chip.wide.sub { margin-left: 14px; width: calc(100% - 14px); }
+.chip.wide.sub .glyph { font-size: 12px; opacity: .85; }
+.chip.wide.sub-off { opacity: .45; }
+.chip.wide.sub-off input:disabled { cursor: not-allowed; }
