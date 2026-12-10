@@ -814,6 +814,8 @@
 
   /* ------------------------------------------------ censored-word recovery (hybrid) */
 
+  const TERMINAL_STAGES = { off: 1, 'master-off': 1, 'page-type-off': 1, 'no-video': 1, 'no-captions': 1 };
+
   const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, busySince: 0, lastRun: 0, note: '', lastWinError: '' };
 
   /** Resolve with a fallback if the promise has not settled in time. A missing bridge reply must not latch. */
@@ -945,6 +947,14 @@
       LOCAL.hybridCues = H.toCuesByLine(merged0);
       LOCAL.hybridKey = LOCAL.videoKey;
       renderHybrid();
+      // Load the speech model now rather than when the first censored word arrives: the download and
+      // WebGPU setup take long enough that the marker would otherwise be gone before it is ready.
+      if (!LOCAL.warmSent) {
+        LOCAL.warmSent = true;
+        chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-load' }, function () {
+          void chrome.runtime.lastError;
+        });
+      }
       if (state.style.recoverSwears === false) return;
       const wins = H.recoveryWindows(toks, { padMs: 300, minMs: 1500, maxMs: 6000 });
       const engineStatusValue = await withTimeout(new Promise(function (resolve) {
@@ -1604,12 +1614,13 @@
     }
     if (state.active) { syncVideo(); }
     if (state.active && LOCAL.on) hybridPass();
-    if (shouldRun() && (!state.active || !state.timeline) && state.stage !== 'loading') {
-      if (!state.video || !document.contains(state.video)) {
-        Promise.resolve(sync('watchdog')).catch(function (e) {
-          console.error('[WordPunch] watchdog sync failed:', (e && (e.stack || e.message)) || e);
-        });
-      }
+    const stuck = !state.active && !TERMINAL_STAGES[state.stage];
+    if (shouldRun() && (!state.active || !state.timeline) && state.stage !== 'loading' && stuck &&
+        Date.now() - (LOCAL.lastSyncAt || 0) > 2500) {
+      LOCAL.lastSyncAt = Date.now();
+      Promise.resolve(sync('watchdog')).catch(function (e) {
+        console.error('[WordPunch] watchdog sync failed:', (e && (e.stack || e.message)) || e);
+      });
     }
   }, 1200);
 
@@ -1619,6 +1630,9 @@
   chrome.runtime.sendMessage({ type: 'wp:pull-style' }, function (res) {
     void chrome.runtime.lastError;
     void res;
+    // The first activation can be decided before this reply lands, in which case nothing ever started
+    // and the page looked dead until it was reloaded. Ask once the style is actually here.
+    setTimeout(function () { sync('boot'); }, 60);
   });
 
   /* Pick up style edits made in the localhost editor without waiting for a reload. */

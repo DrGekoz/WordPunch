@@ -86,6 +86,7 @@ function loadParakeet() {
     engineName = 'parakeet';
     backendName = 'parakeet/webgpu';
     download = { pct: 100, done: true, error: null };
+    try { chrome.storage.local.set({ 'wp:modelWarm': Date.now() }); } catch (e) { /* not fatal */ }
     post({ type: 'wp:whisper-ready', backend: 'parakeet 0.6B (webgpu)' });
     return model;
   }).catch(function (err) {
@@ -258,8 +259,15 @@ async function handleWindow(msg) {
   const slice = sliceAudio(startMs, endMs);
   if (!slice) throw new Error('window ' + Math.round(msg.startMs || 0) + '-' + Math.round(msg.endMs || 0) +
     ' is outside the audio buffer');
-  // the model may still be loading when the first recovery request arrives
-  if (!parakeetModel) {
+  // The good model may still be loading when the first censored word arrives. Wait for it briefly -
+  // Moonshine tiny is a stopgap and does not reliably catch a single short swear in 1.5 s of audio.
+  if (!parakeetModel && parakeetPromise) {
+    await Promise.race([
+      parakeetPromise.catch(function () { return null; }),
+      new Promise(function (r) { setTimeout(r, 8000); })
+    ]);
+  }
+  if (!parakeetModel && !parakeetPromise) {
     try { await loadParakeet(); } catch (e) { /* fall through to whatever else is loaded */ }
   }
   const engine = parakeetModel || moonshinePipe;
@@ -358,6 +366,17 @@ async function handleBlob(msg) {
   });
 }
 
+/* Warm the engine as soon as this document exists, if it has been used before.
+
+   The weights live in the browser cache after the first download, so starting early costs a few seconds
+   of setup rather than a download - and a censored word that arrives in the first minute of a page is
+   then actually recoverable instead of waiting for a cold start. */
+chrome.storage.local.get(['wp:modelWarm'], function (got) {
+  if (got && got['wp:modelWarm']) {
+    loadParakeet().catch(function () { /* surfaced through wp:whisper-error */ });
+  }
+});
+
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   if (!msg || msg.source !== 'wp-content') return;
 
@@ -395,9 +414,14 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   }
 
   if (msg.type === 'wp:whisper-load') {
-    loadMoonshine().then(function () { respond({ ok: true, engine: engineName }); },
-      function () { respond({ ok: false }); });
-    loadParakeet().catch(function () { /* surfaced through wp:whisper-error */ });
+    // Answer when the engine that does the real work is ready, not when the stopgap is: the panel then
+    // names the model that will actually recover censored words.
+    const para = loadParakeet().then(function () { return { ok: true, engine: 'parakeet' }; },
+      function () { return { ok: !!moonshinePipe, engine: engineName || 'moonshine' }; });
+    loadMoonshine().catch(function () { /* only a fallback */ });
+    Promise.race([para, new Promise(function (r) {
+      setTimeout(function () { r({ ok: true, engine: engineName || 'loading' }); }, 25000);
+    })]).then(function (res) { respond(res); });
     return true;
   }
 

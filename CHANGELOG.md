@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.5
+
+- **A page starts on its own.** The first activation could be decided before the saved style had
+  arrived, so nothing ran and the page looked dead until it was reloaded. Activation is retried once the
+  style is actually here, and the watchdog retries a start it never managed (throttled, and never for a
+  page that has legitimately decided not to run).
+- **The engine warms itself.** The speech model is loaded as soon as captions are on screen rather than
+  when the first censored word arrives, and the offscreen document loads it at start-up when it has been
+  used before. The weights live in the browser cache, so that is seconds of setup, not a download.
+- **Recovery uses the real model.** A window request waits up to 8 s for Parakeet instead of falling
+  straight through to Moonshine tiny, which does not reliably catch one short swear in a 1.5 s window.
+  Asking to load the engine now answers when Parakeet is ready, so the panel names the model that is
+  actually doing the work.
+
 ## 1.6.4
 
 - **The recovery never fired because the playhead was read from a remembered element.** It sat at 5.6 s
