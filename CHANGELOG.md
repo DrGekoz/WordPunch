@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.3
+
+- **Captions genuinely start on a page load now.** `no-video` was in the terminal-stage list, and on a
+  normal load the first activation runs before YouTube has built its player - so the page was declared
+  finished before it began, and nothing ever tried again. Which is why pressing reload appeared to fix
+  it. Retrying is now decided per stage: `no-video` every 1.2 s, `no-captions` every 12 s,
+  `no-caption-tracks` every 20 s, anything unexpected every 3 s, and only master/page-type off are
+  final.
+- **Presets: 6 became 28**, each naming its own typeface and able to carry a drop shadow. Chips show
+  their own lettering, sit in a scrollable two-column grid, and filter by All / Built-in / Yours or by
+  search over name and font.
+- **Custom presets.** `+` opens a naming row and saves the whole current look; custom chips are dashed,
+  delete on hover, and survive reloads in `chrome.storage.local`.
+- **Sliders read at a glance**: filled track up to the value, larger thumb, hover and focus states.
+
 ## 1.7.2
 
 - **The drop shadow follows the type.** Weight scales the offsets and the blur (400 is the base, 900

@@ -15,6 +15,10 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
   carries a per-word offset. Each word lights up as it is spoken.
 - **1,839 Google Fonts**, searchable, with favourites. The chosen face is downloaded once and
   registered in memory, so it is ready before the first cue paints.
+- **Twenty-eight presets**, each carrying its own typeface, weight, colour, stroke and shadow —
+  TikTok, Hormozi, MrBeast, Neon, Pixel, VHS, Horror, News, Quiet and more. Filter them by All /
+  Built-in / Yours or search by name or font, and press **+** to save whatever you have built as your
+  own named preset (delete one by hovering it).
 - **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none.
 - **Lines shown: 1–4** (default 1), and the count is exact: a cue that would wrap is shrunk to fit one row, so one line means one row on screen. With *Hide upcoming words* on, extra lines are a hold window — the active line sits at the bottom and earlier lines stay above it; nothing is printed before it is spoken.
 - **Separate switches** for videos and Shorts, plus `Alt+S` and a master switch.

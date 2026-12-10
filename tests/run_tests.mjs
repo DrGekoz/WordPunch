@@ -835,3 +835,39 @@ check('a malformed shadow colour falls back to black instead of breaking the css
     shadowOn: true, shadowX: 1, shadowY: 2, shadowBlur: 3, shadowOpacity: 50, shadowColor: 'not-a-colour' });
   ok(css.indexOf('rgba(0,0,0,0.5)') !== -1, 'black is used');
 });
+
+/* ---------------------------------------------------------------- presets */
+
+check('there are plenty of presets and each one is complete', () => {
+  const keys = Object.keys(D.PRESETS);
+  ok(keys.length >= 24, 'at least 24 presets (' + keys.length + ')');
+  for (const k of keys) {
+    const p = D.PRESETS[k];
+    ok(!!p.label, k + ' has a label');
+    ok(!!p.fontFamily, k + ' names a font');
+    ok(Number(p.fontSize) > 0, k + ' has a size');
+  }
+});
+
+check('preset labels are unique, so the panel never shows two the same', () => {
+  const seen = new Set();
+  for (const k of Object.keys(D.PRESETS)) {
+    const label = D.PRESETS[k].label.toLowerCase();
+    ok(!seen.has(label), 'duplicate label: ' + label);
+    seen.add(label);
+  }
+});
+
+check('a preset can carry its own drop shadow', () => {
+  const withShadow = Object.keys(D.PRESETS).filter(k => D.PRESETS[k].shadowOn === true);
+  ok(withShadow.length >= 3, 'several presets define a shadow');
+});
+
+check('a preset that sets a background also sets padding and radius', () => {
+  for (const k of Object.keys(D.PRESETS)) {
+    const p = D.PRESETS[k];
+    if (!p.backgroundColor || p.backgroundColor === 'transparent') continue;
+    ok(p.padding > 0, k + ' needs padding');
+    ok(p.borderRadius >= 0, k + ' needs a radius');
+  }
+});

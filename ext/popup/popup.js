@@ -23,6 +23,9 @@
   const state = {
     style: D.withDefaults(null),
     favs: [],
+    customPresets: {},
+    presetFilter: 'all',
+    presetQuery: '',
     fonts: null,
     status: null,
     saveTimer: 0,
@@ -118,7 +121,25 @@
 
   /* ----------------------------------------------------------------- controls */
 
+  function paintRangeFill(el) {
+    if (!el || el.type !== 'range') return;
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const v = Number(el.value || 0);
+    const pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
+    el.style.setProperty('--fill', Math.max(0, Math.min(100, pct)).toFixed(1) + '%');
+  }
+
+  function paintAllRanges() {
+    Array.prototype.forEach.call(document.querySelectorAll('input[type="range"]'), paintRangeFill);
+  }
+
   function renderControls() {
+    renderControlsInner();
+    paintAllRanges();
+  }
+
+  function renderControlsInner() {
     paintSync();
     const s = state.style;
     $('enabled').checked = !!s.enabled;
@@ -188,25 +209,152 @@
     return '#ffffff';
   }
 
-  function buildPresets() {
+  /* ---- presets: built-in plus the ones the user saves themselves ---- */
+
+  const CUSTOM_KEY = 'wp:customPresets';
+
+  function loadCustomPresets(cb) {
+    chrome.storage.local.get([CUSTOM_KEY], function (data) {
+      state.customPresets = (data && data[CUSTOM_KEY]) || {};
+      cb && cb();
+    });
+  }
+
+  function saveCustomPresets(cb) {
+    const patch = {};
+    patch[CUSTOM_KEY] = state.customPresets;
+    chrome.storage.local.set(patch, function () { cb && cb(); });
+  }
+
+  function presetMatches(key, p, isCustom) {
+    const f = state.presetFilter || 'all';
+    if (f === 'builtin' && isCustom) return false;
+    if (f === 'yours' && !isCustom) return false;
+    const q = (state.presetQuery || '').trim().toLowerCase();
+    if (!q) return true;
+    const hay = (String(p.label || key) + ' ' + String(p.fontFamily || '')).toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  function applyPreset(key, p) {
+    const patch = Object.assign({}, p, { preset: key });
+    delete patch.label;
+    delete patch.animation;         // animation is chosen separately
+    state.style = Object.assign({}, state.style, patch);
+    loadFontForPreview(state.style.fontFamily, state.style.fontWeight);
+    renderControls();
+    renderPreview();
+    save(true);
+  }
+
+  function makePresetChip(key, p, isCustom) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset' + (state.style.preset === key ? ' active' : '') + (isCustom ? ' custom' : '');
+    btn.dataset.preset = key;
+    btn.title = (p.fontFamily || '') + (isCustom ? ' — saved by you' : '');
+
+    const sample = document.createElement('span');
+    sample.className = 'preset-sample';
+    sample.textContent = 'Aa';
+    sample.style.fontFamily = '"' + (p.fontFamily || 'Montserrat') + '", sans-serif';
+    sample.style.fontWeight = String(p.fontWeight || 700);
+    sample.style.color = p.accentColor || p.color || '#fff';
+
+    const label = document.createElement('span');
+    label.className = 'preset-label';
+    label.textContent = p.label || key;
+
+    btn.appendChild(sample);
+    btn.appendChild(label);
+
+    btn.addEventListener('click', function () { applyPreset(key, p); });
+
+    if (isCustom) {
+      const del = document.createElement('span');
+      del.className = 'preset-del';
+      del.textContent = '\u00d7';
+      del.title = 'Delete this preset';
+      del.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (!window.confirm('Delete the preset "' + (p.label || key) + '"?')) return;
+        delete state.customPresets[key];
+        saveCustomPresets(function () { renderPresets(); });
+      });
+      btn.appendChild(del);
+    }
+    return btn;
+  }
+
+  function renderPresets() {
     const wrap = $('presets');
+    if (!wrap) return;
+    wrap.textContent = '';
+    let shown = 0;
     Object.keys(D.PRESETS).forEach(function (key) {
       const p = D.PRESETS[key];
-      const btn = document.createElement('button');
-      btn.className = 'preset';
-      btn.dataset.preset = key;
-      btn.textContent = p.label;
-      btn.addEventListener('click', function () {
-        const patch = Object.assign({}, p, { preset: key });
-        delete patch.label;
-        delete patch.animation;   // animation is chosen separately
-        state.style = Object.assign({}, state.style, patch);
-        loadFontForPreview(state.style.fontFamily, state.style.fontWeight);
+      if (!presetMatches(key, p, false)) return;
+      wrap.appendChild(makePresetChip(key, p, false));
+      shown++;
+    });
+    Object.keys(state.customPresets || {}).forEach(function (key) {
+      const p = state.customPresets[key];
+      if (!presetMatches(key, p, true)) return;
+      wrap.appendChild(makePresetChip(key, p, true));
+      shown++;
+    });
+    $('presetsEmpty').hidden = shown > 0;
+  }
+
+  function buildPresets() {
+    loadCustomPresets(renderPresets);
+
+    $('presetSearch').addEventListener('input', function () {
+      state.presetQuery = $('presetSearch').value;
+      renderPresets();
+    });
+
+    Array.prototype.forEach.call($('presetFilter').querySelectorAll('.seg-btn'), function (b) {
+      b.addEventListener('click', function () {
+        state.presetFilter = b.dataset.filter;
+        Array.prototype.forEach.call($('presetFilter').querySelectorAll('.seg-btn'), function (x) {
+          x.classList.toggle('active', x === b);
+        });
+        renderPresets();
+      });
+    });
+
+    $('presetNew').addEventListener('click', function () {
+      $('presetNewRow').hidden = !$('presetNewRow').hidden;
+      if (!$('presetNewRow').hidden) {
+        $('presetName').value = '';
+        $('presetName').focus();
+      }
+    });
+    $('presetCancel').addEventListener('click', function () {
+      $('presetNewRow').hidden = true;
+    });
+
+    function commitPreset() {
+      const name = ($('presetName').value || '').trim();
+      if (!name) { $('presetName').focus(); return; }
+      const key = 'mine-' + Date.now().toString(36);
+      const snapshot = Object.assign({}, state.style, { label: name, preset: key });
+      delete snapshot.sync;
+      delete snapshot.langPref;
+      state.customPresets[key] = snapshot;
+      state.style.preset = key;
+      saveCustomPresets(function () {
+        $('presetNewRow').hidden = true;
+        renderPresets();
         renderControls();
-        renderPreview();
         save(true);
       });
-      wrap.appendChild(btn);
+    }
+    $('presetSave').addEventListener('click', commitPreset);
+    $('presetName').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); commitPreset(); }
+      if (e.key === 'Escape') { $('presetNewRow').hidden = true; }
     });
   }
 
@@ -695,6 +843,9 @@
   /* -------------------------------------------------------------------- wiring */
 
   function bind() {
+    document.addEventListener('input', function (e) {
+      if (e.target && e.target.type === 'range') paintRangeFill(e.target);
+    });
     $('enabled').addEventListener('change', function (e) { setStyle({ enabled: e.target.checked }, true); });
     $('videosOn').addEventListener('change', function (e) { setStyle({ videosOn: e.target.checked }, true); });
     $('shortsOn').addEventListener('change', function (e) { setStyle({ shortsOn: e.target.checked }, true); });

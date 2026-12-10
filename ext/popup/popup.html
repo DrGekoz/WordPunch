@@ -45,8 +45,25 @@
   </section>
 
   <section class="block">
-    <div class="block-head"><span>Presets</span></div>
+    <div class="block-head">
+      <span>Presets</span>
+      <button type="button" class="icon-btn" id="presetNew" title="Save the current style as a preset">+</button>
+    </div>
+    <div class="preset-tools">
+      <input type="search" id="presetSearch" placeholder="Search presets" spellcheck="false" />
+      <div class="seg" id="presetFilter" role="group" aria-label="Preset filter">
+        <button type="button" class="seg-btn active" data-filter="all">All</button>
+        <button type="button" class="seg-btn" data-filter="builtin">Built-in</button>
+        <button type="button" class="seg-btn" data-filter="yours">Yours</button>
+      </div>
+    </div>
+    <div class="preset-new" id="presetNewRow" hidden>
+      <input type="text" id="presetName" placeholder="Name this preset" maxlength="28" spellcheck="false" />
+      <button type="button" class="mini-btn" id="presetSave">Save</button>
+      <button type="button" class="mini-btn ghost" id="presetCancel">Cancel</button>
+    </div>
     <div class="presets" id="presets"></div>
+    <p class="empty" id="presetsEmpty" hidden>No presets match.</p>
   </section>
 
   <section class="block">

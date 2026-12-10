@@ -849,7 +849,23 @@
 
   /* ------------------------------------------------ censored-word recovery (hybrid) */
 
-  const TERMINAL_STAGES = { off: 1, 'master-off': 1, 'page-type-off': 1, 'no-video': 1, 'no-captions': 1 };
+  /**
+   * How long to wait before trying a page again, by why it stopped.
+   *
+   * Only the states where there is genuinely nothing to do are final. "no-video" is not one of them:
+   * on a normal page load this runs before YouTube has built its player, and treating that as final is
+   * exactly why a page used to sit there with no captions until it was reloaded.
+   */
+  const RETRY_MS = {
+    'off': 0, 'master-off': 0, 'page-type-off': 0,
+    'no-video': 1200,
+    'no-captions': 12000,
+    'no-caption-tracks': 20000
+  };
+
+  function retryDelayFor(stage) {
+    return Object.prototype.hasOwnProperty.call(RETRY_MS, stage) ? RETRY_MS[stage] : 3000;
+  }
 
   const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, busySince: 0, lastRun: 0, note: '', lastWinError: '' };
 
@@ -1656,9 +1672,10 @@
     }
     if (state.active) { syncVideo(); }
     if (state.active && LOCAL.on) hybridPass();
-    const stuck = !state.active && !TERMINAL_STAGES[state.stage];
-    if (shouldRun() && (!state.active || !state.timeline) && state.stage !== 'loading' && stuck &&
-        Date.now() - (LOCAL.lastSyncAt || 0) > 2500) {
+    const delay = retryDelayFor(state.stage);
+    const idle = state.stage !== 'loading' && state.stage !== 'local-loading';
+    if (shouldRun() && (!state.active || !state.timeline) && delay > 0 && idle &&
+        Date.now() - (LOCAL.lastSyncAt || 0) > delay) {
       LOCAL.lastSyncAt = Date.now();
       Promise.resolve(sync('watchdog')).catch(function (e) {
         console.error('[WordPunch] watchdog sync failed:', (e && (e.stack || e.message)) || e);
