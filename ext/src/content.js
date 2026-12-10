@@ -314,6 +314,42 @@
     });
   }
 
+  /** The timedtext body the player itself fetched. That request carries the token we cannot mint. */
+  function requestTimedtext() {
+    return new Promise(function (resolve) {
+      let settled = false;
+      const onMsg = function (e) {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('wordpunch:timedtext', onMsg);
+        try {
+          const payload = JSON.parse(e.detail);
+          resolve(payload && payload.text ? payload.text : null);
+        } catch (err) { resolve(null); }
+      };
+      document.addEventListener('wordpunch:timedtext', onMsg);
+      document.dispatchEvent(new Event('wordpunch:request-timedtext'));
+      setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('wordpunch:timedtext', onMsg);
+        resolve(null);
+      }, 2500);
+    });
+  }
+
+  /** Nudge the player to fetch its caption track so the bridge can capture the response. */
+  async function nudgeNativeCaptions() {
+    const btn = document.querySelector('.ytp-subtitles-button');
+    if (!btn) return false;
+    const on = btn.getAttribute('aria-pressed') === 'true';
+    if (!on) {
+      btn.click();
+      await new Promise(function (r) { setTimeout(r, 1200); });
+    }
+    return true;
+  }
+
   function extractJsonArray(html, key) {
     const at = html.indexOf('"' + key + '":');
     if (at === -1) return null;
@@ -729,8 +765,20 @@
     if (!track) { HYBRID.note += ' no-track'; return null; }
     let cues = null;
     try { cues = await fetchTrackCues(track); } catch (e) {
-      HYBRID.note += ' fetch-err:' + String((e && e.message) || e).slice(0, 40);
-      return null;
+      HYBRID.note += ' fetch-err:' + String((e && e.message) || e).slice(0, 30);
+    }
+    if (!cues || !cues.length) {
+      // YouTube refuses the direct timedtext request without a proof-of-origin token the player gets
+      // itself, so use the response the player fetched (the bridge captures it).
+      let body = await requestTimedtext();
+      if (!body) {
+        await nudgeNativeCaptions();
+        body = await requestTimedtext();
+      }
+      if (body) {
+        cues = body.trim()[0] === '{' ? C.buildFromJson3(JSON.parse(body)) : C.parseSrv3(body);
+        HYBRID.note += ' captured:' + (cues ? cues.length : 0);
+      }
     }
     if (!cues || !cues.length) { HYBRID.note += ' cues:0'; return null; }
     HYBRID.cues = cues;
@@ -754,7 +802,7 @@
     try {
       const cues = await hybridCues();
       if (!cues) { HYBRID.note = 'no-cues (' + HYBRID.note + ')'; return; }
-      HYBRID.note = 'cues:' + cues.length + ' kind:' + (track.kind || 'manual');
+      HYBRID.note = 'cues:' + cues.length;
       const toks = H.alignTokens(H.tokenize(cues), LOCAL.words);
       const wins = H.recoveryWindows(toks);
       const newest = LOCAL.words[LOCAL.words.length - 1].end;
