@@ -23,6 +23,10 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
 
 Per-animation sync trim with a Resync button for perfect word timing.
 
+**Drop shadow** is its own control: a toggle plus offset X, offset Y, blur, opacity and colour, so the
+shadow is exactly what you set rather than a fixed blur riding on the outline. The font list is a
+dropdown — open it when you want a face, collapse it and the rest of the panel is right there.
+
 Live hot-swap: edits apply to the playing video immediately, from the popup or the localhost editor.
 
 ## Install

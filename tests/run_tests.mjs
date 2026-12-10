@@ -774,3 +774,22 @@ setTimeout(() => {
     process.exitCode = 1;
   }
 }, 50);
+
+check('cssFor emits the user shadow with their own offsets, blur and opacity', () => {
+  const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 900, outlineWidth: 0,
+    shadowOn: true, shadowX: -3, shadowY: 7, shadowBlur: 12, shadowOpacity: 40, shadowColor: '#102030' });
+  ok(css.indexOf('-3px 7px 12px rgba(16,32,48,0.4)') !== -1, 'shadow uses the configured values');
+});
+
+check('cssFor leaves the soft shadow alone while the drop shadow is off', () => {
+  const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 900, outlineWidth: 0,
+    shadowOn: false, shadowX: 9, shadowY: 9, shadowBlur: 9, shadowOpacity: 99 });
+  ok(css.indexOf('9px 9px 9px') === -1, 'the user offsets are not used');
+  ok(css.indexOf('0 4px 14px') !== -1, 'the default soft shadow is');
+});
+
+check('a malformed shadow colour falls back to black instead of breaking the css', () => {
+  const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 900, outlineWidth: 0,
+    shadowOn: true, shadowX: 1, shadowY: 2, shadowBlur: 3, shadowOpacity: 50, shadowColor: 'not-a-colour' });
+  ok(css.indexOf('rgba(0,0,0,0.5)') !== -1, 'black is used');
+});

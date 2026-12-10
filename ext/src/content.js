@@ -1014,7 +1014,7 @@
       const pending = wins
         .filter(function (w) {
           if (HYBRID.heard[w.tokenIndex]) return false;
-          if ((HYBRID.tries[w.tokenIndex] || 0) >= 3) return false;
+          if ((HYBRID.tries[w.tokenIndex] || 0) >= 8) return false;
           // Option 3 of the fallback: the marker itself only has to have been heard. The window may
           // run past the playhead, in which case the engine clamps it to the audio it holds.
           return w.start <= newest;
@@ -1031,14 +1031,18 @@
             { source: 'wp-content', type: 'wp:whisper-window', startMs: w.start, endMs: w.end, session: LOCAL.session },
             function (x) { void chrome.runtime.lastError; resolve(x); }
           );
+          // a reply that never arrives must not hang the pass
+          setTimeout(function () { resolve(null); }, 6000);
         });
         if (res && res.words && res.words.length) {
           HYBRID.heard[w.tokenIndex] = res.words;
         } else {
           const why = (res && (res.error || 'empty')) || 'no-reply';
-          // running past the buffered audio is a timing accident, not a failed recovery: leave the try
-          // count alone so the next pass can ask again once the audio is there
-          if (why.indexOf('outside the audio buffer') === -1) {
+          // Timing accidents and a not-yet-ready engine are not the marker's fault: those passes must
+          // not spend one of its attempts, or the marker is written off before the model is available.
+          const tolerable = why.indexOf('outside the audio buffer') !== -1 ||
+            why.indexOf('engine') !== -1 || why === 'no-reply' || why === 'empty';
+          if (!tolerable) {
             HYBRID.tries[w.tokenIndex] = (HYBRID.tries[w.tokenIndex] || 0) + 1;
           }
           HYBRID.lastWinError = why + ' @' + w.start + 'ms';

@@ -50,10 +50,12 @@
   </section>
 
   <section class="block">
-    <div class="block-head">
-      <span>Font</span>
+    <div class="block-head font-head" id="fontHead" role="button" tabindex="0" aria-expanded="false"
+         aria-controls="fontBody" title="Show or hide the font list">
+      <span>Font <span class="caret" id="fontCaret">&#9656;</span></span>
       <span class="muted" id="fontCurrent">Montserrat</span>
     </div>
+    <div id="fontBody" hidden>
     <div class="font-search">
       <input type="search" id="fontSearch" placeholder="Search 1,800+ Google fonts…" autocomplete="off" />
       <button id="filterToggle" class="funnel" title="Filter fonts" aria-expanded="false">
@@ -82,6 +84,7 @@
     </div>
 
     <div class="font-list" id="fontList"></div>
+    </div>
   </section>
 
   <section class="block">
@@ -129,6 +132,31 @@
       <label>Accent <input type="color" id="accentColor" /></label>
     </div>
     <label class="chip wide"><input type="checkbox" id="uppercase" /><span class="box"></span><span class="glyph">Aa</span><span>Uppercase</span></label>
+  <section class="block">
+    <div class="block-head"><span>Drop shadow</span></div>
+    <label class="chip wide"><input type="checkbox" id="shadowOn" /><span class="box"></span><span class="glyph">&#9681;</span><span>Drop shadow</span></label>
+    <div id="shadowBody" hidden>
+      <div class="slider">
+        <label>Offset X <b id="shadowXVal"></b></label>
+        <input type="range" id="shadowX" min="-20" max="20" step="1" />
+      </div>
+      <div class="slider">
+        <label>Offset Y <b id="shadowYVal"></b></label>
+        <input type="range" id="shadowY" min="-20" max="20" step="1" />
+      </div>
+      <div class="slider">
+        <label>Blur <b id="shadowBlurVal"></b></label>
+        <input type="range" id="shadowBlur" min="0" max="40" step="1" />
+      </div>
+      <div class="slider">
+        <label>Opacity <b id="shadowOpacityVal"></b></label>
+        <input type="range" id="shadowOpacity" min="0" max="100" step="1" />
+      </div>
+      <div class="colors">
+        <label>Shadow <input type="color" id="shadowColor" /></label>
+      </div>
+    </div>
+  </section>
     <label class="chip wide"><input type="checkbox" id="hideUpcoming" /><span class="box"></span><span class="glyph">▤</span><span>Hide upcoming words</span></label>
     <label class="chip wide"><input type="checkbox" id="showSoundTags" /><span class="box"></span><span class="glyph">♪</span><span>Accessibility captions (show [tags])</span></label>
     <label class="chip wide"><input type="checkbox" id="breakOnCapital" /><span class="box"></span><span class="glyph">A</span><span>New line on capital letters</span></label>

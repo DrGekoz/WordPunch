@@ -496,9 +496,26 @@
   }
 
   /** The one true word style. The page and the popup both call this. */
+  /** '#RRGGBB' (or '#RGB') to {r,g,b}. Anything unparseable falls back to black. */
+  function hexToRgb(hex) {
+    let s = String(hex || '').trim().replace('#', '');
+    if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+    if (!/^[0-9a-fA-F]{6}$/.test(s)) return { r: 0, g: 0, b: 0 };
+    return { r: parseInt(s.slice(0, 2), 16), g: parseInt(s.slice(2, 4), 16), b: parseInt(s.slice(4, 6), 16) };
+  }
+
   function cssFor(style) {
     const w = Math.max(0, style.outlineWidth || 0);
     const shadowCol = 'rgba(0,0,0,' + (style.shadowIntensity == null ? 0.55 : style.shadowIntensity) + ')';
+    // The user's own drop shadow: offsets, blur and opacity are all theirs, and it replaces the soft
+    // outline shadow rather than stacking with it.
+    let dropShadow = '';
+    if (style.shadowOn) {
+      const rgb = hexToRgb(style.shadowColor || '#000000');
+      const alpha = Math.max(0, Math.min(100, Number(style.shadowOpacity == null ? 55 : style.shadowOpacity))) / 100;
+      dropShadow = (Number(style.shadowX) || 0) + 'px ' + (Number(style.shadowY) || 0) + 'px ' +
+        Math.max(0, Number(style.shadowBlur) || 0) + 'px rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')';
+    }
     const parts = [];
     if (w > 0) {
       const steps = w >= 3 ? 8 : 4;
@@ -510,7 +527,8 @@
       }
       parts.push('0 0 ' + (w + 2) + 'px ' + style.outlineColor);
     }
-    parts.push('0 4px 14px ' + shadowCol);
+    if (dropShadow) parts.push(dropShadow);          // the user's own shadow, exactly as configured
+    else parts.push('0 4px 14px ' + shadowCol);
     const bg = style.backgroundColor && style.backgroundColor !== 'transparent'
       ? 'background:' + style.backgroundColor + ';padding:' + (style.padding || 6) + 'px ' + ((style.padding || 6) * 1.6) + 'px;border-radius:' + (style.borderRadius || 4) + 'px;'
       : '';

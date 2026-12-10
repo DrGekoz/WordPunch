@@ -143,6 +143,18 @@
     $('linesShown').value = s.linesShown;
     $('linesShownVal').textContent = s.linesShown;
 
+    $('shadowOn').checked = !!s.shadowOn;
+    $('shadowBody').hidden = !s.shadowOn;
+    $('shadowX').value = s.shadowX == null ? 0 : s.shadowX;
+    $('shadowXVal').textContent = (s.shadowX == null ? 0 : s.shadowX) + 'px';
+    $('shadowY').value = s.shadowY == null ? 4 : s.shadowY;
+    $('shadowYVal').textContent = (s.shadowY == null ? 4 : s.shadowY) + 'px';
+    $('shadowBlur').value = s.shadowBlur == null ? 6 : s.shadowBlur;
+    $('shadowBlurVal').textContent = (s.shadowBlur == null ? 6 : s.shadowBlur) + 'px';
+    $('shadowOpacity').value = s.shadowOpacity == null ? 55 : s.shadowOpacity;
+    $('shadowOpacityVal').textContent = (s.shadowOpacity == null ? 55 : s.shadowOpacity) + '%';
+    $('shadowColor').value = toHex(s.shadowColor || '#000000');
+
     $('color').value = toHex(s.color);
     $('outlineColor').value = toHex(s.outlineColor);
     $('accentColor').value = toHex(s.accentColor);
@@ -730,7 +742,11 @@
       ['outlineWidth', 'outlineWidth', Number],
       ['positionBottom', 'positionBottom', Number],
       ['animMs', 'animMs', Number],
-      ['linesShown', 'linesShown', Number]
+      ['linesShown', 'linesShown', Number],
+      ['shadowX', 'shadowX', Number],
+      ['shadowY', 'shadowY', Number],
+      ['shadowBlur', 'shadowBlur', Number],
+      ['shadowOpacity', 'shadowOpacity', Number]
     ];
     ranged.forEach(function (pair) {
       $(pair[0]).addEventListener('input', function (e) {
@@ -740,13 +756,40 @@
       });
     });
 
-    ['color', 'outlineColor', 'accentColor'].forEach(function (id) {
+    ['color', 'outlineColor', 'accentColor', 'shadowColor'].forEach(function (id) {
       $(id).addEventListener('input', function (e) {
         const patch = {};
         patch[id] = e.target.value;
         setStyle(patch);
       });
     });
+
+    $('shadowOn').addEventListener('change', function () {
+      setStyle({ shadowOn: $('shadowOn').checked });
+      $('shadowBody').hidden = !$('shadowOn').checked;
+    });
+
+    /* The font list is a dropdown: it opens on demand and collapses again, so the panel below it is
+       reachable without scrolling through 1,800 names. */
+    function paintFontOpen() {
+      const body = $('fontBody');
+      const open = state.fontOpen;
+      body.hidden = !open;
+      $('fontHead').setAttribute('aria-expanded', String(open));
+      $('fontCaret').innerHTML = open ? '&#9662;' : '&#9656;';
+    }
+    $('fontHead').addEventListener('click', function () {
+      state.fontOpen = !state.fontOpen;
+      try { localStorage.setItem('wp.fontOpen', state.fontOpen ? '1' : '0'); } catch (e) { /* ignore */ }
+      paintFontOpen();
+    });
+    $('fontHead').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('fontHead').click(); }
+    });
+    state.fontOpen = (function () {
+      try { return localStorage.getItem('wp.fontOpen') === '1'; } catch (e) { return false; }
+    })();
+    paintFontOpen();
 
     $('fontSearch').addEventListener('input', function () { renderFontList(); });
 

@@ -242,6 +242,22 @@ function normWords(words, startMediaMs, spanMediaMs, windowMs) {
 
 
 /** Transcribe one stretch of already-recorded audio, for censored-word recovery. */
+/**
+ * Transcribe a buffer with whichever engine is loaded.
+ *
+ * Parakeet exposes .transcribe(pcm, rate, opts); Moonshine is a callable pipeline. Calling .transcribe
+ * on the Moonshine fallback threw a TypeError, which surfaced as "no words" and made the tab give up on
+ * that marker - so both shapes go through here.
+ */
+async function transcribePcm(pcm, sampleRate, opts) {
+  const useParakeet = !!parakeetModel;
+  const engine = parakeetModel || moonshinePipe;
+  if (!engine) throw new Error('engine not loaded');
+  if (useParakeet) return engine.transcribe(pcm, sampleRate, opts || { returnTimestamps: true });
+  const out = await engine(pcm, { chunk_length_s: 20, stride_length_s: 3, return_timestamps: 'word' });
+  return { chunks: (out && out.chunks) || [] };
+}
+
 async function handleWindow(msg) {
   let startMs = Math.round(msg.startMs || 0);
   let endMs = Math.round(msg.endMs || 0);
@@ -260,24 +276,29 @@ async function handleWindow(msg) {
   // Look-ahead first: the audio for a marker can be decoded from the stream before playback reaches
   // it, which is the difference between hearing the swear and hearing it too late to help.
   let ahead = null;
-  try { ahead = await Prefetch.probe(startMs, endMs); } catch (e) { ahead = null; }
+  try {
+    ahead = await Promise.race([
+      Prefetch.probe(startMs, endMs),
+      new Promise(function (r) { setTimeout(function () { r(null); }, 2500); })
+    ]);
+  } catch (e) { ahead = null; }
   if (ahead && ahead.length) {
-    const resAhead = await runExclusive(function () {
-      const engineA = parakeetModel || moonshinePipe;
-      return engineA.transcribe(ahead, SAMPLE_RATE, { returnTimestamps: true });
-    });
-    const wordsAhead = normWords((resAhead && (resAhead.words || resAhead.chunks)) || [], startMs,
-      endMs - startMs, endMs - startMs);
-    if (wordsAhead.length) {
-      respond({ ok: true, words: wordsAhead, session: msg.session, engine: (parakeetModel ? 'parakeet' : 'moonshine'),
-        source: 'ahead', heardMs: heardMs });
-      return;
-    }
+    try {
+      const resAhead = await runExclusive(function () {
+        return transcribePcm(ahead, SAMPLE_RATE, { returnTimestamps: true });
+      });
+      const wordsAhead = normWords((resAhead && (resAhead.words || resAhead.chunks)) || [], startMs,
+        endMs - startMs, endMs - startMs);
+      if (wordsAhead.length) {
+        return { words: wordsAhead, source: 'ahead', engine: (parakeetModel ? 'parakeet' : 'moonshine') };
+      }
+    } catch (e) { /* fall through to the buffer */ }
   }
 
   const slice = sliceAudio(startMs, endMs);
-  if (!slice) throw new Error('window ' + Math.round(msg.startMs || 0) + '-' + Math.round(msg.endMs || 0) +
-    ' is outside the audio buffer');
+  if (!slice) {
+    return { words: [], error: 'outside the audio buffer', retryable: true };
+  }
   // The good model may still be loading when the first censored word arrives. Wait for it briefly -
   // Moonshine tiny is a stopgap and does not reliably catch a single short swear in 1.5 s of audio.
   if (!parakeetModel && parakeetPromise) {
@@ -289,12 +310,16 @@ async function handleWindow(msg) {
   if (!parakeetModel && !parakeetPromise) {
     try { await loadParakeet(); } catch (e) { /* fall through to whatever else is loaded */ }
   }
-  const engine = parakeetModel || moonshinePipe;
-  if (!engine) throw new Error('engine not loaded');
-  const res = await runExclusive(function () {
-    return engine.transcribe(slice.pcm, SAMPLE_RATE, { returnTimestamps: true });
-  });
-  const words = normWords((res && res.words) || [], startMs, slice.coveredMs || (endMs - startMs), endMs - startMs);
+  let res = null;
+  try {
+    res = await runExclusive(function () {
+      return transcribePcm(slice.pcm, SAMPLE_RATE, { returnTimestamps: true });
+    });
+  } catch (e) {
+    return { words: [], error: 'engine: ' + String((e && e.message) || e), retryable: true };
+  }
+  const words = normWords((res && (res.words || res.chunks)) || [], startMs,
+    slice.coveredMs || (endMs - startMs), endMs - startMs);
   return {
     startMs: startMs,
     endMs: endMs,

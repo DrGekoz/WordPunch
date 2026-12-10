@@ -511,3 +511,20 @@ h1 {
 .model-line.loading .dot{background:#ffd400}
 .model-line.fallback .dot{background:#ffa45b}
 .model-line.off .dot{background:#ff5252}
+
+/* Scrollbars: thin, glassy, and consistent between the panel and the font list. */
+* { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.26) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: rgba(255,255,255,.05); border-radius: 999px; }
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(255,255,255,.30), rgba(255,255,255,.14));
+  border-radius: 999px; border: 2px solid transparent; background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.45); background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* The font block is a dropdown: its head is the toggle. */
+.font-head { cursor: pointer; user-select: none; }
+.font-head:focus-visible { outline: 1px solid rgba(255,255,255,.35); outline-offset: 2px; border-radius: 6px; }
+.font-head .caret { display: inline-block; width: 10px; opacity: .7; font-size: 10px; }
+#fontBody { margin-top: 8px; }

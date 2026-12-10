@@ -12,6 +12,12 @@
     outlineWidth: 3,
     outlineColor: '#000000',
     shadowIntensity: 0.55,
+    shadowOn: false,          // hard drop shadow, independent of the outline
+    shadowX: 0,
+    shadowY: 4,
+    shadowBlur: 6,
+    shadowOpacity: 55,        // percent, so the slider is an integer
+    shadowColor: '#000000',
     backgroundColor: 'transparent',
     padding: 0,
     borderRadius: 0,

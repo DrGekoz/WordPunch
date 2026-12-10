@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.7.1
+
+- **Drop shadow, with its own controls.** A toggle plus offset X, offset Y, blur, opacity and colour. It
+  replaces the soft outline shadow rather than stacking on top of it, and a malformed colour falls back
+  to black instead of producing invalid CSS.
+- **The font list is a dropdown.** The Font header toggles it and remembers the choice, so the panel
+  below is reachable without scrolling past 1,800 names.
+- **Scrollbars are styled** to match the panel instead of the platform default.
+- **A real bug in the recovery path.** The Moonshine fallback is a callable pipeline, not an object with
+  `.transcribe`, so the look-ahead branch threw a TypeError, the request came back empty every time and
+  each marker was written off after three attempts - which is exactly why a swear could sit there as
+  `[ __ ]` for a whole video. Both engine shapes now go through one `transcribePcm()` adapter.
+- **Failures no longer burn a marker's attempts.** "outside the audio buffer", "engine: ...", no reply
+  and empty results are retryable, the attempt cap rose from 3 to 8, and a window request that never
+  answers times out after 6 s instead of hanging the pass.
+
 ## 1.7.0
 
 - **Censored words are read ahead of playback.** The page bridge now exposes the audio-only stream (its
