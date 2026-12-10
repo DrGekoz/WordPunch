@@ -550,6 +550,56 @@
     ].join(';');
   }
 
+  /* ---- cleaning the spoken stream: stutters and verbal tics ---- */
+
+  const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'uhm', 'erm', 'er', 'ah', 'ahh', 'eh', 'hmm', 'mm',
+    'mmm', 'uhuh', 'mhm', 'hm']);
+
+  /** Letters and digits only, lowercased, for comparing two spoken words. */
+  function spokenKey(text) {
+    return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+
+  /**
+   * Drop a word that repeats the one before it, and (optionally) the ums and ahs.
+   *
+   * A stutter shows up as the same word twice in a row - sometimes three or four times - and often split
+   * across two caption cues. The repeat is dropped, not the first one, and the kept word takes over the
+   * removed word's time so the timing never shifts. A cue left with nothing is removed entirely.
+   */
+  function cleanCues(cues, opts) {
+    const dropStutter = !!(opts && opts.dropStutter);
+    const dropFillers = !!(opts && opts.dropFillers);
+    if (!dropStutter && !dropFillers) return cues || [];
+    const out = [];
+    let prevKey = null;
+    for (let i = 0; i < (cues || []).length; i++) {
+      const cue = cues[i];
+      const words = cue && cue.words;
+      if (!words || !words.length) { out.push(cue); continue; }
+      const kept = [];
+      for (let w = 0; w < words.length; w++) {
+        const word = words[w];
+        const k = spokenKey(word.t);
+        if (!k) { kept.push(word); continue; }
+        if (dropFillers && FILLERS.has(k)) continue;
+        if (dropStutter && k === prevKey) {
+          const last = kept[kept.length - 1];
+          if (last) last.end = Math.max(last.end || 0, word.end || 0);   // the kept word holds the time
+          continue;
+        }
+        kept.push(word);
+        prevKey = k;
+      }
+      if (!kept.length) continue;                                        // the whole cue was a stutter
+      const row = Object.assign({}, cue);
+      row.words = kept;
+      row.text = kept.map(function (w) { return w.t; }).join(' ');
+      out.push(row);
+    }
+    return out.length ? out : cues || [];
+  }
+
   /**
    * Cut cues that are wider than the row into following lines.
    *
@@ -748,6 +798,7 @@
   }
 
   globalThis.WordPunchCaptions = {
+    cleanCues: cleanCues,
     splitCuesToWidth: splitCuesToWidth,
     dropShadowFilter: dropShadowFilter,
     tidy: tidy,

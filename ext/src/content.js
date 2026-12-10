@@ -1445,6 +1445,8 @@
     // YouTube already breaks its captions into lines. Splitting those again at capitals leaves the
     // first word stranded on its own line and pushes the rest onto the next one.
     if (state.style.breakOnCapital && !state.captionLines) cues = C.splitCuesAtCapitals(cues);
+    // drop stutters and verbal tics before anything is measured or timed
+    cues = C.cleanCues(cues, { dropStutter: state.style.dropStutter, dropFillers: state.style.dropFillers });
     // cut over-long cues into a following line instead of shrinking the type
     if (state.root) cues = splitCuesToRows(cues);
     state._widthSig = widthSig();
@@ -1653,6 +1655,8 @@
     }
     if ((prev.showSoundTags !== state.style.showSoundTags ||
          prev.breakOnCapital !== state.style.breakOnCapital ||
+         prev.dropStutter !== state.style.dropStutter ||
+         prev.dropFillers !== state.style.dropFillers ||
          widthSig() !== state._widthSig) && state.rawCues.length) applyTextOptions();
     if (state.root) applyRootStyle();
 

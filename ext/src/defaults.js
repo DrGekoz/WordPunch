@@ -70,7 +70,9 @@
       label: 'Minimal',
       fontFamily: 'Inter', fontWeight: 600, fontSize: 34, color: '#FFFFFF',
       outlineWidth: 0, outlineColor: 'transparent', accentColor: '#FFFFFF', animation: 'none',
-      uppercase: false, shadowIntensity: 0.35, letterSpacing: 0, positionBottom: 8
+      uppercase: false,
+    dropStutter: false,       // a word repeated in a row is shown once
+    dropFillers: false,       // um, uh, ah and friends are removed shadowIntensity: 0.35, letterSpacing: 0, positionBottom: 8
     },
     cinematic: {
       label: 'Cinematic',

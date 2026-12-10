@@ -180,6 +180,8 @@
     $('outlineColor').value = toHex(s.outlineColor);
     $('accentColor').value = toHex(s.accentColor);
     $('uppercase').checked = !!s.uppercase;
+    $('dropStutter').checked = !!s.dropStutter;
+    $('dropFillers').checked = !!s.dropFillers;
     const chip = $('verChip');
     if (chip) chip.textContent = 'v' + chrome.runtime.getManifest().version;
     $('hideUpcoming').checked = !!s.hideUpcoming;
@@ -570,6 +572,7 @@
 
   function drawLive(snap) {
     const box = $('preview');
+    if (!box) return;                 // the preview panel no longer exists
     const label = $('previewLabel');
 
     if (!snap || !snap.ok) {
@@ -673,19 +676,13 @@
     // the box has a fixed height in CSS, so nothing here resizes it
   }
 
+  /** The live preview panel is gone: the caption box and its snapshot loop were removed. */
   function renderPreview() {
-    fetchSnapshot().then(function (snap) {
-      state.snap = snap;
-      drawLive(snap);
-    });
+    return;
   }
 
   function startPreviewLoop() {
-    if (state.previewTimer) clearInterval(state.previewTimer);
-    state.previewTimer = setInterval(function () {
-      if (document.hidden) return;
-      renderPreview();
-    }, 140);
+    if (state.previewTimer) { clearInterval(state.previewTimer); state.previewTimer = null; }
   }
 
   /* ---------------------------------------------------------------------- sync */
@@ -877,6 +874,8 @@
     $('videosOn').addEventListener('change', function (e) { setStyle({ videosOn: e.target.checked }, true); });
     $('shortsOn').addEventListener('change', function (e) { setStyle({ shortsOn: e.target.checked }, true); });
     $('uppercase').addEventListener('change', function (e) { setStyle({ uppercase: e.target.checked }); });
+    $('dropStutter').addEventListener('change', function (e) { setStyle({ dropStutter: e.target.checked }); });
+    $('dropFillers').addEventListener('change', function (e) { setStyle({ dropFillers: e.target.checked }); });
     $('hideUpcoming').addEventListener('change', function (e) { setStyle({ hideUpcoming: e.target.checked }); });
     $('recoverSwears').addEventListener('change', function (e) { setStyle({ recoverSwears: e.target.checked }); });
     $('showSoundTags').addEventListener('change', function (e) { setStyle({ showSoundTags: e.target.checked }, true); });

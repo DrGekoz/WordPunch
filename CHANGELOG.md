@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.7
+
+- **Drop stuttering.** A word repeated in a row - twice or more, including across two caption cues - is
+  shown once. The word that is kept absorbs the dropped one's end time, so nothing slides; a cue left
+  empty disappears.
+- **Remove ums and ahs.** Standalone fillers (um, umm, uh, uhh, uhm, erm, er, ah, ahh, eh, hmm, mm, mmm,
+  mhm, hm) are dropped. Whole-word only, so "umbrella", "hammer" and "ahoy" are safe.
+- Both run before any measuring or line cutting, and either toggle rebuilds the rows immediately.
+- **The live preview panel is gone**, at Joe's request: the box, its snapshot loop and its 140 ms refresh
+  are removed, along with the label. The panel is settings only now.
+- A name collision caught by the suite: a new `wordKey()` shadowed the token-based one used by the
+  duplicate-merge pass, which broke two older tests until it was renamed `spokenKey()`.
+
 ## 1.7.6
 
 - **The panel says "Live preview" again**, permanently, with the current state beside it (the track name,

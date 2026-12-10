@@ -961,3 +961,50 @@ check('a model that only hears another hole leaves the marker alone', () => {
   eq(out[1].marker, true, 'the transcript stays honest about the gap');
   eq(out[1].text, '[ __ ]');
 });
+
+/* ------------------------------------------------ dropping stutters and waffle */
+
+function cueOf(words) {
+  return { start: 0, end: words.length * 200, words: words.map(function (w, i) {
+    return { t: w, start: i * 200, end: i * 200 + 200 };
+  }) };
+}
+
+check('a word repeated in a row is shown once, and keeps the time', () => {
+  const cues = [cueOf(['I', 'I', 'I', 'said'])];
+  const out = C.cleanCues(cues, { dropStutter: true });
+  eq(out[0].text, 'I said', 'one I');
+  eq(out[0].words[0].end, 600, 'the kept word holds the whole repeat');
+});
+
+check('a stutter split across two cues is still collapsed', () => {
+  const cues = [cueOf(['and', 'then', 'the']), cueOf(['the', 'end'])];
+  const out = C.cleanCues(cues, { dropStutter: true });
+  eq(out.length, 2, 'both cues survive');
+  eq(out[1].text, 'end', 'the repeated "the" at the start of the second cue is dropped');
+});
+
+check('a repeated word that is not a stutter is left alone when the toggle is off', () => {
+  const cues = [cueOf(['I', 'I', 'said'])];
+  eq(C.cleanCues(cues, {}), cues, 'untouched');
+});
+
+check('ums and ahs are removed, and a cue made only of them disappears', () => {
+  const cues = [cueOf(['um', 'so', 'uh', 'yeah']), cueOf(['uh', 'ah'])];
+  const out = C.cleanCues(cues, { dropFillers: true });
+  eq(out.length, 1, 'the all-filler cue is gone');
+  eq(out[0].text, 'so yeah');
+});
+
+check('filler removal does not eat real words that merely start with a filler', () => {
+  const cues = [cueOf(['umbrella', 'uh', 'hammer', 'ahoy'])];
+  const out = C.cleanCues(cues, { dropFillers: true });
+  eq(out[0].text, 'umbrella hammer ahoy');
+});
+
+check('both toggles together keep the caption honest', () => {
+  const cues = [cueOf(['uh', 'the', 'the', 'cat'])];
+  const out = C.cleanCues(cues, { dropStutter: true, dropFillers: true });
+  eq(out[0].text, 'the cat');
+  eq(out[0].words[0].start, 200, 'the kept word keeps its own start');
+});
