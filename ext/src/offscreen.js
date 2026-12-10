@@ -233,8 +233,20 @@ function normWords(words, startMediaMs, spanMediaMs, windowMs) {
 
 /** Transcribe one stretch of already-recorded audio, for censored-word recovery. */
 async function handleWindow(msg) {
-  const startMs = Math.round(msg.startMs || 0);
-  const endMs = Math.round(msg.endMs || 0);
+  let startMs = Math.round(msg.startMs || 0);
+  let endMs = Math.round(msg.endMs || 0);
+  // clamp to what is actually buffered: a window that starts a little early should still be usable
+  if (ring.length) {
+    const first = ring[0].startMs;
+    const lastSeg = ring[ring.length - 1];
+    const last = lastSeg.startMs + (lastSeg.pcm.length / SAMPLE_RATE) * 1000;
+    startMs = Math.max(startMs, Math.round(first) + 20);
+    endMs = Math.min(endMs, Math.round(last) - 20);
+    if (endMs - startMs < 250) {
+      throw new Error('window ' + Math.round(msg.startMs || 0) + '-' + Math.round(msg.endMs || 0) +
+                      ' is outside the audio buffer (have ' + Math.round(first) + '-' + Math.round(last) + ')');
+    }
+  }
   const slice = sliceAudio(startMs, endMs);
   if (!slice) throw new Error('window ' + startMs + '-' + endMs + ' is outside the audio buffer');
   if (!parakeetModel) throw new Error('engine not loaded');
@@ -284,11 +296,15 @@ async function handleBlob(msg) {
     // the segment directly keeps one word list per segment and no risk of re-emitting old text.
     if (!got || !got.length) {
       rememberAudio(startMediaMs, pcm);
-      const res = await parakeetModel.transcribe(pcm, SAMPLE_RATE, { returnTimestamps: true });
-      got = normWords(res && res.words, startMediaMs, spanMediaMs, wallMs);
-      if (!got.length && res && res.utterance_text) {
-        got = [{ text: String(res.utterance_text).trim(), start: startMediaMs, end: startMediaMs + spanMediaMs }];
+      if (!msg.bufferOnly) {
+        const res = await parakeetModel.transcribe(pcm, SAMPLE_RATE, { returnTimestamps: true });
+        got = normWords(res && res.words, startMediaMs, spanMediaMs, wallMs);
+        if (!got.length && res && res.utterance_text) {
+          got = [{ text: String(res.utterance_text).trim(), start: startMediaMs, end: startMediaMs + spanMediaMs }];
+        }
       }
+      // bufferOnly: the caption track is supplying the words, so this audio is kept only so a censored
+      // word can be listened to again. Nothing is transcribed here, which is the whole GPU saving.
     }
     words = got;
     engineName = 'parakeet';

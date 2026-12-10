@@ -689,6 +689,76 @@ setTimeout(() => {
     ok(!out[0].words[0].nsfw, 'anchor word not flagged');
   });
 
+  /* ---- caption-timed tokens: the clock is YouTube's, not the model's ---- */
+
+  check('tokens take their times from the caption words', () => {
+    const cues = [{ start: 1000, end: 3000, text: 'the big lie', words: [
+      { text: 'the', start: 1000, end: 1200 },
+      { text: 'big', start: 1200, end: 1800 },
+      { text: 'lie', start: 2400, end: 2900 }
+    ] }];
+    const toks = H.tokensFromCues(cues);
+    eq(toks.length, 3);
+    eq(toks[0].start, 1000);
+    eq(toks[1].end, 1800);
+    eq(toks[2].start, 2400);
+    eq(toks[0].cueId, 0);
+  });
+
+  check('a cue without word times spreads its words across its own span', () => {
+    const cues = [{ start: 0, end: 4000, text: 'one two three four' }];
+    const toks = H.tokensFromCues(cues);
+    eq(toks.length, 4);
+    eq(toks[0].start, 0);
+    eq(toks[1].start, 1000);
+    eq(toks[3].start, 3000);
+    eq(toks[3].end, 4000);
+  });
+
+  check('markers keep their place in the caption timing', () => {
+    const cues = [{ start: 0, end: 3000, text: 'that [_] awful', words: [
+      { text: 'that', start: 0, end: 400 },
+      { text: '[_]', start: 500, end: 900 },
+      { text: 'awful', start: 1500, end: 2000 }
+    ] }];
+    const toks = H.tokensFromCues(cues);
+    ok(toks[1].marker, 'marker survives');
+    eq(toks[1].start, 500);
+    const w = H.recoveryWindows(toks, { padMs: 100 });
+    eq(w.length, 1);
+    eq(w[0].start, 300);    // the anchor word ends at 400, minus the 100 ms pad
+    ok(w[0].end >= 1500);
+  });
+
+  check('rebuilt lines keep YouTube line breaks and their times', () => {
+    const cues = [
+      { start: 0, end: 2000, text: 'a b', words: [{ text: 'a', start: 0, end: 800 }, { text: 'b', start: 900, end: 1900 }] },
+      { start: 5000, end: 7000, text: 'c d', words: [{ text: 'c', start: 5000, end: 5600 }, { text: 'd', start: 6000, end: 6900 }] }
+    ];
+    const toks = H.tokensFromCues(cues);
+    const out = H.toCuesByLine(toks);
+    eq(out.length, 2, 'same number of lines as the captions');
+    eq(out[0].start, 0);
+    eq(out[1].start, 5000);
+    eq(out[1].words[0].text, 'c');
+  });
+
+  check('a recovered swear keeps its caption line and neighbours', () => {
+    const cues = [{ start: 0, end: 3000, text: 'that [_] awful', words: [
+      { text: 'that', start: 0, end: 400 },
+      { text: '[_]', start: 500, end: 900 },
+      { text: 'awful', start: 1500, end: 2000 }
+    ] }];
+    const toks = H.tokensFromCues(cues);
+    const wins = H.recoveryWindows(toks, { padMs: 100 });
+    const heard = { 1: [{ text: 'fucking', start: 620, end: 1400 }] };
+    const out = H.toCuesByLine(H.applyRecovered(toks, wins, heard));
+    eq(out.length, 1);
+    eq(out[0].words.map(function (w) { return w.text; }).join(' '), 'that fucking awful');
+    ok(out[0].words[1].nsfw, 'the swear is flagged');
+    eq(out[0].words[0].start, 0, 'the anchor keeps its caption time');
+  });
+
   console.log(pass + ' passed, ' + fail + ' failed');
   if (fail) {
     failures.forEach((f) => console.log('  - ' + f));

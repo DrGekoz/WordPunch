@@ -279,7 +279,7 @@
       const tLead = t + lead;
       const before = state.wordIndex;
       const wordNow = C.Timeline.wordIndexAt(cue, tLead);
-      if (wordNow < before) renderCue(idx);
+      if (wordNow >= 0 && wordNow < before) renderCue(idx);
       paintWords(cue, tLead);
     }
   }
@@ -664,10 +664,14 @@
     stopLocal();
     LOCAL.words = [];
     LOCAL.hybridTokens = null;
+    LOCAL.hybridCues = null;
+    LOCAL.hybridSig = '';
     LOCAL.hybridKey = '';
     HYBRID.cues = null;
     HYBRID.forKey = null;
     HYBRID.heard = {};
+    HYBRID.missed = {};
+    HYBRID.tries = {};
     LOCAL.videoKey = next;
     LOCAL.session += 1;
     state.rawCues = [];
@@ -735,7 +739,9 @@
       const d = document.documentElement.dataset;
       d.wpStage = state.stage || '';
       d.wpActive = String(!!state.active);
-      d.wpWords = String(LOCAL.words.length);
+            const shown = (state.rawCues || []).reduce(function (n, cue) { return n + (cue.words ? cue.words.length : 0); }, 0);
+      d.wpWords = String(shown || (LOCAL.words || []).length);
+      d.wpLocalWords = String((LOCAL.words || []).length);
       d.wpCues = String((state.rawCues || []).length);
       const cues = state.rawCues || [];
       d.wpCueStart = cues.length ? String(cues[cues.length - 1].start) : '';
@@ -743,12 +749,27 @@
       d.wpSkipped = String(LOCAL.skipped || 0);
       d.wpNsfw = String((LOCAL.hybridTokens || []).filter(function (t) { return t.nsfw; }).length);
       d.wpHybrid = HYBRID.note || '';
+      try {
+        const marks = (LOCAL.hybridCues || []).filter(function (q) {
+          return (q.words || []).some(function (w) { return /^\s*\[_+\]\s*$/.test(w.text || '') || (w.text || '').indexOf('_') >= 0 && (w.text || '').indexOf('[') === 0; });
+        });
+        const t = (state.video ? state.video.currentTime : 0) * 1000;
+        const ahead = marks.filter(function (q) { return q.start >= t; });
+        d.wpMarkTotal = String(marks.length);
+        d.wpMarkNext = String(ahead.length ? Math.round(ahead[0].start / 1000) : -1);
+      } catch (e) { /* ignore */ }
+      d.wpTrack = state.trackLabel || '';
     } catch (e) { /* ignore */ }
   }
 
   /* ------------------------------------------------ censored-word recovery (hybrid) */
 
-  const HYBRID = { cues: null, forKey: null, heard: {}, busy: false, lastRun: 0, note: '' };
+  const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, lastRun: 0, note: '', lastWinError: '' };
+
+  /** How far the recorder has actually captured, in media time: only that audio can be re-listened to. */
+  function heardMsNewest() {
+    return Math.max(0, Math.round((state.video ? state.video.currentTime : 0) * 1000) - 200);
+  }
 
   /** The YouTube caption track, fetched once per video: its text is the readable base transcript. */
   async function hybridCues() {
@@ -784,6 +805,8 @@
     HYBRID.cues = cues;
     HYBRID.forKey = LOCAL.videoKey;
     HYBRID.heard = {};
+    HYBRID.missed = {};
+    HYBRID.tries = {};
     return cues;
   }
 
@@ -795,7 +818,7 @@
     if (H == null) { HYBRID.note = 'no-module'; return; }
     if (HYBRID.busy) return;
     if (!state.style || state.style.recoverSwears === false) return;
-    if (!LOCAL.words.length) return;
+    if (!state.video) return;
     if (Date.now() - HYBRID.lastRun < 2500) return;
     HYBRID.lastRun = Date.now();
     HYBRID.busy = true;
@@ -803,14 +826,38 @@
       const cues = await hybridCues();
       if (!cues) { HYBRID.note = 'no-cues (' + HYBRID.note + ')'; return; }
       HYBRID.note = 'cues:' + cues.length;
-      const toks = H.alignTokens(H.tokenize(cues), LOCAL.words);
+      // YouTube's own word times are the clock: the local model only fills in censored words, so the
+      // displayed timing is exactly the caption timing and cannot drift with what the model heard.
+      const toks = H.tokensFromCues(cues);
       const wins = H.recoveryWindows(toks);
-      const newest = LOCAL.words[LOCAL.words.length - 1].end;
+      // the engine knows how far it has actually recorded; the playhead can be ahead of that after a
+      // seek, and asking for audio it has not captured simply fails
+      const engineStatus = await new Promise(function (resolve) {
+        chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status' }, function (x) {
+          void chrome.runtime.lastError;
+          resolve(x || null);
+        });
+      });
+      if (!engineStatus || !engineStatus.ringSegments) {
+        HYBRID.note += ' no-buffer';
+        return;
+      }
+      const newest = Math.max(0, Math.round(engineStatus.heardMs || 0) - 800);
+      // Work backwards from the playhead: those are the markers the audio buffer certainly still holds.
+      // A marker that fails keeps a retry count instead of being written off on its first attempt.
+      const bufferMs = 150000;
+      const pending = wins
+        .filter(function (w) {
+          if (HYBRID.heard[w.tokenIndex]) return false;
+          if ((HYBRID.tries[w.tokenIndex] || 0) >= 3) return false;
+          return w.end <= newest;                             // only what has actually been heard
+        })
+        .sort(function (a, b) { return b.end - a.end; });
+
       let budget = 4;
-      for (const w of wins) {
+      for (const w of pending) {
         if (budget <= 0) break;
-        if (HYBRID.heard[w.tokenIndex]) continue;
-        if (w.end > newest) continue;          // that audio has not been heard yet
+        if (w.end < newest - bufferMs) { HYBRID.missed[w.tokenIndex] = true; continue; }  // older than the buffer
         budget--;
         const res = await new Promise(function (resolve) {
           chrome.runtime.sendMessage(
@@ -818,15 +865,19 @@
             function (x) { void chrome.runtime.lastError; resolve(x); }
           );
         });
-        if (res && res.words && res.words.length) HYBRID.heard[w.tokenIndex] = res.words;
+        if (res && res.words && res.words.length) {
+          HYBRID.heard[w.tokenIndex] = res.words;
+        } else {
+          HYBRID.tries[w.tokenIndex] = (HYBRID.tries[w.tokenIndex] || 0) + 1;
+          HYBRID.lastWinError = ((res && (res.error || 'empty')) || 'no-reply') + ' @' + w.start + 'ms';
+        }
       }
-      HYBRID.note = 'cues:' + cues.length + ' markers:' + wins.length + ' heard:' + Object.keys(HYBRID.heard).length;
+      HYBRID.note = 'cues:' + cues.length + ' markers:' + wins.length + ' heard:' + Object.keys(HYBRID.heard).length +
+        (HYBRID.lastWinError ? ' last:' + HYBRID.lastWinError : '');
       const merged = H.applyRecovered(toks, wins, HYBRID.heard);
-      LOCAL.hybridTokens = merged.map(function (t) {
-        return { text: t.text, start: t.start, end: t.end, nsfw: !!t.nsfw };
-      });
+      LOCAL.hybridCues = H.toCuesByLine(merged);
       LOCAL.hybridKey = LOCAL.videoKey;
-      rebuildFromLocalWords();
+      renderHybrid();
     } catch (e) {
       HYBRID.note = 'err:' + String((e && e.message) || e).slice(0, 60);
     } finally {
@@ -834,12 +885,40 @@
     }
   }
 
+  /** Show the YouTube-timed transcript, which is the caption timing plus any recovered words. */
+  function renderHybrid() {
+    if (!LOCAL.hybridCues || !LOCAL.hybridCues.length || LOCAL.hybridKey !== LOCAL.videoKey) return false;
+    // Do not rebuild when nothing changed. Rebuilding clears and re-renders the cue, which restarts the
+    // current word's animation - during silence that looked like the previous word animating twice.
+    let words = 0;
+    let swears = 0;
+    for (const cue of LOCAL.hybridCues) {
+      words += cue.words ? cue.words.length : 0;
+      if (cue.words) for (const w of cue.words) if (w.nsfw) swears++;
+    }
+    const sig = LOCAL.hybridCues.length + ':' + words + ':' + swears + ':' +
+      LOCAL.hybridCues[0].start + ':' + LOCAL.hybridCues[LOCAL.hybridCues.length - 1].end;
+    if (sig === LOCAL.hybridSig) return true;
+    LOCAL.hybridSig = sig;
+    state.rawCues = LOCAL.hybridCues;
+    state.captionLines = true;      // these line breaks are YouTube's, keep them
+    applyTextOptions();
+    state.trackLabel = 'youtube captions';
+    state.quality = 'exact';
+    state.stage = 'ready';
+    state.active = true;
+    if (!state.raf) tick();
+    breadcrumb();
+    return true;
+  }
+
   function rebuildFromLocalWords() {
     breadcrumb();
+    // once the caption track is in play it owns the timing, so the model transcript must not replace it
+    if (renderHybrid()) return;
     if (!LOCAL.words.length) return;
-    const source = (LOCAL.hybridTokens && LOCAL.hybridTokens.length && LOCAL.hybridKey === LOCAL.videoKey)
-      ? LOCAL.hybridTokens
-      : LOCAL.words;
+    const source = LOCAL.words;
+    state.captionLines = false;
     const cues = C.groupCues(source.slice().sort(function (a, b) { return a.start - b.start; }));
     if (!cues.length) return;
     state.rawCues = cues;
@@ -912,6 +991,7 @@
           // startMediaMs -> endMediaMs of the video, whatever the playback rate did in between.
           startMediaMs: anchor.startMediaMs,
           endMediaMs: anchor.endMediaMs,
+          bufferOnly: captionsDriving(),
           rate: anchor.rate,
           wallMs: anchor.wallMs
         }, function () { void chrome.runtime.lastError; });
@@ -1044,7 +1124,9 @@
   /** Rebuild the drawn cues from the raw ones using the current text settings. */
   function applyTextOptions() {
     let cues = C.applyTextOptions(state.rawCues || [], !!state.style.showSoundTags);
-    if (state.style.breakOnCapital) cues = C.splitCuesAtCapitals(cues);
+    // YouTube already breaks its captions into lines. Splitting those again at capitals leaves the
+    // first word stranded on its own line and pushes the rest onto the next one.
+    if (state.style.breakOnCapital && !state.captionLines) cues = C.splitCuesAtCapitals(cues);
     state.cues = cues;
     state.timeline = cues.length ? new C.Timeline(cues) : null;
     state.wordLevel = C.Timeline.wordLevel(cues);
@@ -1391,6 +1473,7 @@
       lastHref = location.href;
       sync('href');
     }
+    if (state.active && LOCAL.on) hybridPass();
     if (shouldRun() && (!state.active || !state.timeline) && state.stage !== 'loading') {
       if (!state.video || !document.contains(state.video)) {
         Promise.resolve(sync('watchdog')).catch(function (e) {
@@ -1433,6 +1516,15 @@
   /* Debug handle for automated verification (read-only use). */
   // lets a page-level test push a speaker-tagged transcript through the same renderer the engine feeds
   // lets a harness read back exactly what was transcribed, with timings
+  // harness hook: the cues actually on screen, so line handling can be inspected offline
+  document.addEventListener('wordpunch-dump-cues', function () {
+    try {
+      document.dispatchEvent(new CustomEvent('wordpunch-cues', {
+        detail: JSON.stringify((state.rawCues || []).slice(0, 200))
+      }));
+    } catch (e) { /* ignore */ }
+  });
+
   document.addEventListener('wordpunch-dump-words', function () {
     document.dispatchEvent(new CustomEvent('wordpunch-words', { detail: JSON.stringify(LOCAL.words || []) }));
   });

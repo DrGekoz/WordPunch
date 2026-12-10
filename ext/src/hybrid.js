@@ -18,7 +18,8 @@
 
   /** A marker is YouTube's stand-in for a swear: [_], [__], [___] ... */
   function isMarker(text) {
-    return /^\[_+\]$/.test(String(text || '').trim());
+    // YouTube writes these as [_], [__] and sometimes with non-breaking spaces: [\u00a0__\u00a0]
+    return /^\[\s*_+\s*\]$/.test(String(text || '').trim());
   }
 
   /** Strip caption furniture that is not speech: [Music], [Applause], (laughs), speaker labels. */
@@ -52,6 +53,80 @@
       }
     }
     return tokens;
+  }
+
+  /**
+   * Tokens taken straight from the cues, using YouTube's own word times.
+   *
+   * This is the clock for the displayed transcript: the local model no longer times anything, which
+   * removes the drift that came from mapping model output onto segments. A cue that arrives without
+   * per-word timings has its words spread evenly across the cue's own span.
+   */
+  function tokensFromCues(cues) {
+    const tokens = [];
+    (cues || []).forEach(function (cue, cueId) {
+      const cueStart = Math.max(0, Number(cue.start) || 0);
+      const cueEnd = Math.max(cueStart + 1, Number(cue.end) || cueStart + 1);
+      const words = (cue.words && cue.words.length) ? cue.words : null;
+      if (words) {
+        for (const w of words) {
+          if (isNoise(w.text)) continue;
+          tokens.push({
+            text: String(w.text),
+            start: Math.round(Number(w.start) || cueStart),
+            end: Math.round(Number(w.end) || (Number(w.start) || cueStart) + 120),
+            marker: isMarker(w.text),
+            cueId: cueId,
+            cueStart: cueStart,
+            cueEnd: cueEnd
+          });
+        }
+        return;
+      }
+      const parts = String(cue.text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+      const live = parts.filter(function (t) { return !isNoise(t); });
+      const step = (cueEnd - cueStart) / Math.max(1, live.length);
+      live.forEach(function (t, i) {
+        tokens.push({
+          text: t,
+          start: Math.round(cueStart + i * step),
+          end: Math.round(cueStart + (i + 1) * step),
+          marker: isMarker(t),
+          cueId: cueId,
+          cueStart: cueStart,
+          cueEnd: cueEnd
+        });
+      });
+    });
+    return tokens;
+  }
+
+  /** Rebuild cues on the original YouTube line breaks rather than inventing new ones. */
+  function toCuesByLine(tokens) {
+    const cues = [];
+    let current = null;
+    for (const t of tokens) {
+      if (!current || current.cueId !== t.cueId) {
+        if (current) cues.push(current);
+        current = { cueId: t.cueId, start: t.cueStart != null ? t.cueStart : t.start,
+                    end: t.cueEnd != null ? t.cueEnd : t.end, words: [] };
+      }
+      current.words.push(t);
+      if (t.end > current.end) current.end = t.end;
+    }
+    if (current) cues.push(current);
+    return cues.map(function (c) {
+      return {
+        start: c.start,
+        end: c.end,
+        text: c.words.map(function (w) { return w.text; }).join(' '),
+        words: c.words.map(function (w) {
+          const o = { text: w.text, start: w.start, end: w.end };
+          if (w.nsfw) o.nsfw = true;
+          return o;
+        })
+      };
+    });
   }
 
   function norm(text) {
@@ -216,6 +291,7 @@
           marker: false,
           nsfw: true,
           recovered: true,
+          cueId: t.cueId,
           cueStart: t.cueStart,
           cueEnd: t.cueEnd
         });
@@ -256,6 +332,8 @@
     isMarker: isMarker,
     isNoise: isNoise,
     tokenize: tokenize,
+    tokensFromCues: tokensFromCues,
+    toCuesByLine: toCuesByLine,
     alignTokens: alignTokens,
     interpolate: interpolate,
     recoveryWindows: recoveryWindows,

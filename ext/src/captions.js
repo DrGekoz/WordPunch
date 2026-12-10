@@ -304,7 +304,9 @@
         let text = cleanWord(w.text);
         if (!text || /^>>+$/.test(text)) continue;
         const tag = tagOf(text);
-        if (!showTags) {
+        // YouTube's censored-word marker is not a caption tag: keep it, or the word silently vanishes
+        const censored = /^\[\s*_+\s*\]$/.test(text);
+        if (!showTags && !censored) {
           if (tag) continue;
           text = text.replace(/[\[(][^\])]{1,60}[\])]/g, ' ')
             .replace(/^[\[(]+/, '')
@@ -316,6 +318,7 @@
         // keep the speaker id (and any other passthrough fields) - losing it here was why every
         // word came out in the first speaker's colour
         const out = { text: text, start: w.start, end: w.end, tag: !!tag };
+        if (censored) out.censored = true;
         if (w.spk !== undefined) out.spk = w.spk;
         if (w.nsfw) out.nsfw = true;      // a recovered swear must stay coloured after re-wrapping
         words.push(out);
