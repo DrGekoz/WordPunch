@@ -8,7 +8,9 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
 ## What it does
 
 - **Applies itself.** Every `/watch` page and every Short gets WordPunch subtitles automatically.
-  If YouTube has no caption track, your native subtitles are left exactly as they were.
+  While WordPunch is drawing captions it switches YouTube's own caption track off, so the native ones
+  do not run invisibly underneath; if YouTube has no caption track, your native subtitles are left
+  exactly as they were.
 - **Word-level sync.** Timings come from YouTube's own caption track (`timedtext` `json3`), which
   carries a per-word offset. Each word lights up as it is spoken.
 - **1,839 Google Fonts**, searchable, with favourites. The chosen face is downloaded once and

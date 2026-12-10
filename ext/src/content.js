@@ -339,6 +339,26 @@
     });
   }
 
+  /**
+   * Turn YouTube's own captions off while WordPunch is drawing them.
+   *
+   * The stylesheet already hides the native caption window, but leaving the track enabled keeps the
+   * player fetching and rendering it underneath us, and it reappears the moment WordPunch stops. This
+   * presses the player's own control so the track is genuinely off rather than merely invisible.
+   */
+  function nativeCaptionsOn() {
+    const btn = document.querySelector('.ytp-subtitles-button');
+    return !!(btn && btn.getAttribute('aria-pressed') === 'true');
+  }
+
+  function setNativeCaptionsOff() {
+    if (!nativeCaptionsOn()) return false;
+    const btn = document.querySelector('.ytp-subtitles-button');
+    btn.click();
+    LOCAL.nativeOffAt = Date.now();
+    return true;
+  }
+
   /** The timedtext body the player itself fetched. That request carries the token we cannot mint. */
   function requestTimedtext() {
     return new Promise(function (resolve) {
@@ -833,7 +853,7 @@
         HYBRID.note += ' captured:' + (cues ? cues.length : 0);
       }
     }
-    if (!cues || !cues.length) { HYBRID.note += ' cues:0'; return null; }
+    if (!cues || !cues.length) { HYBRID.note += ' cues:0'; setNativeCaptionsOff(); return null; }
     HYBRID.cues = cues;
     HYBRID.forKey = LOCAL.videoKey;
     HYBRID.heard = {};
@@ -960,6 +980,9 @@
     state.rawCues = LOCAL.hybridCues;
     state.captionLines = true;      // these line breaks are YouTube's, keep them
     applyTextOptions();
+    // WordPunch is drawing the captions, so the player's own track is turned off rather than left
+    // running invisibly underneath
+    if (!state.style || state.style.localCaptions !== false) setNativeCaptionsOff();
     state.trackLabel = 'youtube captions';
     state.quality = 'exact';
     state.stage = 'ready';
@@ -973,6 +996,8 @@
     breadcrumb();
     // once the caption track is in play it owns the timing, so the model transcript must not replace it
     if (renderHybrid()) return;
+    // WordPunch is showing its own transcript here too, so the native track is not needed
+    if (!state.style || state.style.localCaptions !== false) setNativeCaptionsOff();
     if (!LOCAL.words.length) return;
     const source = LOCAL.words;
     state.captionLines = false;

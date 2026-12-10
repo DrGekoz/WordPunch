@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.3
+
+- **YouTube's own captions are switched off while WordPunch is drawing them.** The stylesheet already
+  hid the native caption window, but the track stayed enabled: the player kept fetching and rendering
+  it underneath, and it reappeared the instant WordPunch stopped. WordPunch now presses the player's
+  subtitle control once the caption track is secured, so the native captions are genuinely off rather
+  than merely invisible, and it only ever presses the control when it is on.
+
 ## 1.6.2
 
 - **Lines shown is now exact.** A caption that wrapped became two rows while the setting said one, and
