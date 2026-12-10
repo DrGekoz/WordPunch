@@ -400,52 +400,6 @@
     return '';
   }
 
-  /* --------------------------------------------------- speaker colours */
-
-  const SPEAKER_PALETTE = ['#FFD400', '#4BC0FF', '#7CE38B', '#FF8AC4', '#C9A6FF', '#FFA45B'];
-
-  /** The colours currently configured, always at least one. */
-  function speakerColours(style) {
-    const list = (style && style.speakers && Array.isArray(style.speakers.colors)) ? style.speakers.colors : [];
-    const clean = list.filter(function (c) { return typeof c === 'string' && c.trim(); });
-    return clean.length ? clean : SPEAKER_PALETTE.slice(0, 2);
-  }
-
-  /**
-   * Colour per speaker, assigned in the order they first speak in the video: whoever talks first gets
-   * colour 1, the next new voice colour 2, and so on. Colours are reused in order once there are more
-   * speakers than configured colours, so adding a fifth voice still shows something sensible.
-   */
-  function speakerColourMap(words, colours) {
-    const palette = (colours && colours.length) ? colours : SPEAKER_PALETTE.slice(0, 2);
-    const map = Object.create(null);
-    let next = 0;
-    for (const w of words || []) {
-      const spk = Number(w && w.spk);
-      const id = Number.isFinite(spk) ? spk : 0;
-      if (!(id in map)) {
-        map[id] = palette[next % palette.length];
-        next++;
-      }
-    }
-    return map;
-  }
-
-  /** The colour a single word should be drawn in, or '' when speaker colouring is off. */
-  function wordColour(word, map, style) {
-    if (style && style.speakers && style.speakers.enabled === false) return '';
-    // one voice means ordinary captions: colouring only starts when a second speaker appears
-    if (!map || Object.keys(map).length < 2) return '';
-    const spk = Number(word && word.spk);
-    const id = Number.isFinite(spk) ? spk : 0;
-    return map[id] || '';
-  }
-
-  function nextSpeakerColour(colours) {
-    const palette = (colours && colours.length) ? colours : SPEAKER_PALETTE.slice(0, 2);
-    return SPEAKER_PALETTE[palette.length % SPEAKER_PALETTE.length];
-  }
-
   /* --------------------------------------------------- local transcript bookkeeping */
 
   /**
@@ -495,6 +449,30 @@
     }
     if (added) target.sort(function (a, b) { return a.start - b.start; });
     return added;
+  }
+
+  /**
+   * Is [startMs, endMs) already transcribed well enough that re-running the engine would only cost
+   * time? A span counts as covered when it holds at least one word per 1.5 s and has words near both
+   * edges, so a half-filled hole in the middle still gets transcribed.
+   */
+  function cacheCovers(words, startMs, endMs) {
+    const list = words || [];
+    const start = Number(startMs) || 0;
+    const end = Number(endMs) || 0;
+    if (end - start < 400) return false;
+    let inSpan = 0;
+    let first = null;
+    let last = null;
+    for (const w of list) {
+      if (w.end <= start || w.start >= end) continue;
+      inSpan++;
+      if (first === null || w.start < first) first = w.start;
+      if (last === null || w.end > last) last = w.end;
+    }
+    if (!inSpan) return false;
+    const need = Math.max(1, Math.floor((end - start) / 1500));
+    return inSpan >= need && first <= start + 900 && last >= end - 900;
   }
 
   /** Trim a transcript down to what a browser can afford to keep for one video. */
@@ -699,14 +677,10 @@
     overlayCss: overlayCss,
     cssFor: cssFor,
     isNsfwWord: isNsfwWord,
-    speakerColours: speakerColours,
-    speakerColourMap: speakerColourMap,
-    wordColour: wordColour,
-    nextSpeakerColour: nextSpeakerColour,
-    SPEAKER_PALETTE: SPEAKER_PALETTE,
     videoKeyFor: videoKeyFor,
     mergeWords: mergeWords,
     trimWords: trimWords,
+    cacheCovers: cacheCovers,
     wordAt: wordAt,
     highlightColour: highlightColour,
     syllables: syllables,

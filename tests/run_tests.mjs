@@ -524,65 +524,27 @@ setTimeout(() => {
     eq(C.wordAt(words, -10), null);
   });
 
-  /* ---- speaker colours ---- */
+  /* ---- cache coverage: what is already transcribed ---- */
 
-  check('two speaker colours by default', () => {
-    eq(C.speakerColours({}).length, 2);
-    eq(C.speakerColours(null).length, 2);
+  check('a well-filled span counts as covered', () => {
+    const words = [];
+    for (let i = 0; i < 4; i++) words.push({ text: 'w', start: i * 1500, end: i * 1500 + 900 });
+    ok(C.cacheCovers(words, 0, 6000), 'should be covered');
   });
 
-  check('colours follow the order people first speak', () => {
-    const words = [
-      { text: 'a', start: 0, spk: 1 },
-      { text: 'b', start: 100, spk: 1 },
-      { text: 'c', start: 200, spk: 0 },
-      { text: 'd', start: 300, spk: 2 }
-    ];
-    const map = C.speakerColourMap(words, ['#111111', '#222222', '#333333']);
-    eq(map[1], '#111111');   // spoke first
-    eq(map[0], '#222222');
-    eq(map[2], '#333333');
+  check('an empty span is never covered', () => {
+    ok(!C.cacheCovers([], 0, 6000), 'empty transcript');
+    ok(!C.cacheCovers([{ text: 'a', start: 0, end: 400 }], 20000, 26000), 'no words in span');
   });
 
-  check('speaker colours recycle when there are more voices than colours', () => {
-    const words = [0, 1, 2, 3].map((i) => ({ text: 'w', start: i * 100, spk: i }));
-    const map = C.speakerColourMap(words, ['#a', '#b']);
-    eq(map[0], '#a');
-    eq(map[1], '#b');
-    eq(map[2], '#a');
-    eq(map[3], '#b');
+  check('a hole at the edge means it still needs transcribing', () => {
+    const words = [{ text: 'a', start: 0, end: 400 }, { text: 'b', start: 1500, end: 1900 }];
+    ok(!C.cacheCovers(words, 0, 6000), 'nothing near the end');
   });
 
-  check('a single voice keeps ordinary captions', () => {
-    const map = C.speakerColourMap([{ text: 'x', start: 0 }], ['#a', '#b']);
-    eq(map[0], '#a');
-    // colouring only starts once a second speaker is present
-    eq(C.wordColour({ text: 'x' }, map, { speakers: { enabled: true, colors: ['#a'] } }), '');
-  });
-
-  check('two voices colour their words', () => {
-    const map = C.speakerColourMap([{ text: 'a', start: 0, spk: 0 }, { text: 'b', start: 9, spk: 1 }], ['#a', '#b']);
-    eq(C.wordColour({ text: 'a', spk: 0 }, map, { speakers: { enabled: true } }), '#a');
-    eq(C.wordColour({ text: 'b', spk: 1 }, map, { speakers: { enabled: true } }), '#b');
-  });
-
-  check('turning speakers off returns no colour', () => {
-    const map = C.speakerColourMap([{ text: 'x', start: 0, spk: 0 }], ['#a']);
-    eq(C.wordColour({ text: 'x', spk: 0 }, map, { speakers: { enabled: false, colors: ['#a'] } }), '');
-  });
-
-  check('adding a speaker picks an unused palette colour', () => {
-    ok(C.nextSpeakerColour(['#FFD400', '#4BC0FF']).toUpperCase() !== '#FFD400', 'reused an existing colour');
-  });
-
-  check('speaker ids survive text post-processing', () => {
-    const cues = [{ start: 0, end: 900, text: 'hi there', level: 1, words: [
-      { text: 'hi', start: 0, end: 400, spk: 1 },
-      { text: 'there', start: 400, end: 900, spk: 0 }
-    ] }];
-    const out = C.applyTextOptions(cues, false);
-    eq(out[0].words[0].spk, 1);
-    eq(out[0].words[1].spk, 0);
+  check('sparse words do not count as covered', () => {
+    const words = [{ text: 'a', start: 0, end: 300 }, { text: 'b', start: 5900, end: 6100 }];
+    ok(!C.cacheCovers(words, 0, 6000), 'two words across six seconds is not a transcript');
   });
 
   console.log(pass + ' passed, ' + fail + ' failed');

@@ -138,16 +138,9 @@
     const hide = isActive && !!state.style.hideUpcoming;
     const els = [];
     const charSets = [];
-    const map = state.speakerMap || {};
     cue.words.forEach(function (w, i) {
       const span = document.createElement('span');
       span.className = 'wp-w' + (w.tag ? ' wp-tag' : '');
-      const spkColour = C.wordColour(w, map, state.style);
-      if (spkColour) {
-        span.style.color = spkColour;
-        // the outline keeps dark text readable on light speaker colours
-        span.dataset.spk = String(Number.isFinite(Number(w.spk)) ? Number(w.spk) : 0);
-      }
       const chars = [];
       if (isActive && anim === 'typewriter') {
         // one span per letter so the word can be typed out at its own pace
@@ -704,6 +697,7 @@
       const cues = state.rawCues || [];
       d.wpCueStart = cues.length ? String(cues[cues.length - 1].start) : '';
       d.wpRate = String((state.video && state.video.playbackRate) || 1);
+      d.wpSkipped = String(LOCAL.skipped || 0);
     } catch (e) { /* ignore */ }
   }
 
@@ -713,7 +707,6 @@
     const cues = C.groupCues(LOCAL.words.slice().sort(function (a, b) { return a.start - b.start; }));
     if (!cues.length) return;
     state.rawCues = cues;
-    state.speakerMap = C.speakerColourMap(state.words || LOCAL.words, C.speakerColours(state.style));
     applyTextOptions();
     state.trackLabel = 'local captions';
     state.quality = 'exact';
@@ -810,6 +803,13 @@
         anchor.endMediaMs = Math.round((video.currentTime || 0) * 1000);
         anchor.wallMs = Math.round(performance.now() - anchor.startWallMs);
         if (anchor.endMediaMs <= anchor.startMediaMs) return;   // seeked backwards: drop it
+        // already transcribed this stretch? then the cached words are the answer and the engine is
+        // left alone - this is what stops a re-watched part being retranscribed and re-worded
+        if (C.cacheCovers(LOCAL.words, anchor.startMediaMs, anchor.endMediaMs)) {
+          LOCAL.skipped = (LOCAL.skipped || 0) + 1;
+          breadcrumb();
+          return;
+        }
         sendBlob(e.data, anchor);
       };
       rec.onstop = function () { if (LOCAL.on) recordSegment(); };
@@ -831,8 +831,8 @@
     // tell the engine to drop its decoder state, so no word lands on a timestamp that no longer exists.
     LOCAL.reanchor = function (why) {
       if (!LOCAL.on) return;
-      LOCAL.words = [];
-      state.rawCues = [];
+      // keep the transcript: it is this video's cache, and throwing it away on every seek both loses
+      // the words already earned and makes the engine re-transcribe stretches it already knows
       if (LOCAL.rec) {
         try { LOCAL.rec.onstop = null; LOCAL.rec.stop(); } catch (e) { /* ignore */ }
         LOCAL.rec = null;
@@ -865,7 +865,7 @@
           saveCache();
         }
       });
-    }, 700);
+    }, 300);
 
     state.stage = 'local-loading';
     chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-load' }, function (res) {

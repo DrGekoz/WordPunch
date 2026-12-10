@@ -104,7 +104,7 @@ function loadMoonshine() {
     moonshinePipe = pipe;
     if (!parakeetModel) {
       engineName = 'moonshine';
-      backendName = 'moonshine-tiny';
+      backendName = 'moonshine';
       post({ type: 'wp:whisper-ready', backend: 'moonshine tiny (fallback)' });
     }
     return pipe;
