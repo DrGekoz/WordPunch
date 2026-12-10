@@ -1285,6 +1285,11 @@
 
   /* Debug handle for automated verification (read-only use). */
   // lets a page-level test push a speaker-tagged transcript through the same renderer the engine feeds
+  // lets a harness read back exactly what was transcribed, with timings
+  document.addEventListener('wordpunch-dump-words', function () {
+    document.dispatchEvent(new CustomEvent('wordpunch-words', { detail: JSON.stringify(LOCAL.words || []) }));
+  });
+
   document.addEventListener('wordpunch-set-words', function (e) {
     try {
       const list = JSON.parse((e && e.detail) || '');

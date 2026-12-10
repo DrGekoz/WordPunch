@@ -498,3 +498,13 @@ h1 {
 .dl-bytes{font-size:9.5px;color:#7f8899;font-variant-numeric:tabular-nums}
 .dl.done .dl-bar > div{background:#4bcf7a}
 .dl.err .dl-bar > div{background:#ff5252}
+
+/* live model read-out */
+.model-line{display:flex;align-items:center;gap:6px;margin:4px 0 2px;font-size:10px;color:#aab3c2;
+  letter-spacing:.02em}
+.model-line[hidden]{display:none}
+.model-line .dot{width:6px;height:6px;border-radius:99px;background:#7f8899;flex:0 0 auto}
+.model-line.ready .dot{background:#4bcf7a}
+.model-line.loading .dot{background:#ffd400}
+.model-line.fallback .dot{background:#ffa45b}
+.model-line.off .dot{background:#ff5252}

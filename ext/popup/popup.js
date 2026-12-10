@@ -550,10 +550,42 @@
                      : (state.done ? '' : 'starting…'));
   }
 
+  /* ---- which model is actually running ------------------------------------------- */
+
+  const MODEL_LABELS = {
+    parakeet: 'Parakeet TDT 0.6B EN',
+    moonshine: 'Moonshine tiny (fallback)',
+    none: 'No model loaded yet'
+  };
+
+  function paintModel(status) {
+    const line = $('modelLine');
+    if (!line) return;
+    const s = status || {};
+    const engine = s.engine && MODEL_LABELS[s.engine] ? s.engine : 'none';
+    line.hidden = false;
+
+    let state = 'off';
+    let detail = 'starts with the first video';
+    if (engine === 'parakeet' && s.parakeetReady) {
+      state = 'ready';
+      detail = (s.backend || 'parakeet/webgpu').indexOf('webgpu') >= 0 ? 'WebGPU · ready' : 'ready';
+    } else if (engine === 'moonshine') {
+      state = 'fallback';
+      detail = 'no WebGPU adapter · streaming';
+    } else if (!s.parakeetReady && s.download && !s.download.done) {
+      state = 'loading';
+      detail = 'downloading ' + (s.download.pct || 0) + '%';
+    }
+    line.className = 'model-line ' + state;
+    $('modelName').textContent = 'Model: ' + MODEL_LABELS[engine] + ' · ' + detail;
+  }
+
   function syncDownloadBar() {
     try {
       chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status' }, function (res) {
         void chrome.runtime.lastError;
+        paintModel(res);
         const dl = res && res.download;
         if (!dl) { paintDownload(null); return; }
         if (dl.error) paintDownload({ pct: 0, error: dl.error });
@@ -572,6 +604,7 @@
       if (msg.type === 'wp:whisper-progress' && msg.total) {
         paintDownload({ pct: msg.pct || 0, loaded: msg.loaded, total: msg.total, file: (msg.file || '').split('/').pop() });
       } else if (msg.type === 'wp:whisper-ready') {
+        syncDownloadBar();
         paintDownload({ pct: 100, done: true, label: 'Speech model ready' });
         setTimeout(function () { paintDownload(null); }, 2500);
       } else if (msg.type === 'wp:whisper-error') {
@@ -660,6 +693,7 @@
       if (msg.type === 'wp:whisper-progress' && msg.total) {
         showLocalStatus('Downloading model ' + msg.pct + '% (' + Math.round(msg.total / 1048576) + ' MB)');
       } else if (msg.type === 'wp:whisper-ready') {
+        syncDownloadBar();
         showLocalStatus('Model ready - listening to the video');
       } else if (msg.type === 'wp:whisper-error') {
         showLocalStatus('Local captions error: ' + String(msg.error).slice(0, 80));
