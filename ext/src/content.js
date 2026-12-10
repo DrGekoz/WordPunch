@@ -224,14 +224,23 @@
 
     /* If a row still overflows its box, the measurement was optimistic: cut the rows a little tighter
        and paint once more, so the overflow becomes the next line in time instead of wrapping under. */
-    const rootW = state.root ? state.root.clientWidth : 0;
-    const over = rootW && builtRows.some(function (l) { return l.scrollWidth > rootW + 1; });
+    const over = builtRows.some(function (l) { return rowsIn(l) > 1; });
     if (over && !state._repairing) {
-      state._repairing = true;
-      state._limitBias = Math.max(0.80, (state._limitBias || 1) * 0.96);
-      applyTextOptions();
-      state._repairing = false;
-      return;
+      if ((state._limitBias || 1) > 0.62) {
+        state._repairing = true;
+        state._limitBias = Math.max(0.60, (state._limitBias || 1) * 0.94);
+        applyTextOptions();
+        state._repairing = false;
+        return;
+      }
+      // Measurement cannot do better than this (an unloaded font, a very wide word): cut the cue itself
+      // so one line means one line, and the rest plays as the following line at its own time.
+      if (!state._forcesplit) {
+        state._forcesplit = true;
+        forceSplitCue(state.cueIndex, builtRows[0]);
+        state._forcesplit = false;
+        return;
+      }
     }
     root.classList.add('wp-visible');
     state.block = block;
@@ -1236,7 +1245,18 @@
     LOCAL.segmentMs = 2000;
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
 
-    function sendBlob(blob, anchor) {
+    /**
+   * Is the caption track driving what is on screen?
+   *
+   * When it is, the engine only has to keep the audio (so a censored word can be listened to again) and
+   * does not need to transcribe - which is the whole GPU saving of the hybrid mode.
+   */
+  function captionsDriving() {
+    return !!(LOCAL.hybridCues && LOCAL.hybridKey === LOCAL.videoKey && state.captionLines && state.cues &&
+      state.cues.length);
+  }
+
+  function sendBlob(blob, anchor) {
       blob.arrayBuffer().then(function (buf) {
         const bytes = new Uint8Array(buf);
         let bin = '';
@@ -1244,6 +1264,8 @@
         for (let i = 0; i < bytes.length; i += CHUNK) {
           bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
         }
+        let bufferOnly = true;                    // keep the audio even if the mode cannot be worked out
+        try { bufferOnly = captionsDriving(); } catch (e) { bufferOnly = true; }
         chrome.runtime.sendMessage({
           source: 'wp-content',
           type: 'wp:whisper-blob',
@@ -1252,7 +1274,7 @@
           // startMediaMs -> endMediaMs of the video, whatever the playback rate did in between.
           startMediaMs: anchor.startMediaMs,
           endMediaMs: anchor.endMediaMs,
-          bufferOnly: captionsDriving(),
+          bufferOnly: bufferOnly,
           rate: anchor.rate,
           wallMs: anchor.wallMs
         }, function () { void chrome.runtime.lastError; });
@@ -1395,6 +1417,60 @@
    * Changing the face, size, weight, tracking or case changes every row's width, so the rows have to be
    * cut again - otherwise the old cuts are kept and the overflow wraps underneath the line again.
    */
+  /** How many rows a painted line actually occupies. */
+  function rowsIn(line) {
+    let lh = parseFloat(getComputedStyle(line).lineHeight);
+    if (!lh || isNaN(lh)) {
+      const fs = parseFloat(getComputedStyle(line).fontSize) || 16;
+      lh = fs * 1.2;
+    }
+    return Math.max(1, Math.round(line.getBoundingClientRect().height / lh));
+  }
+
+  /**
+   * Cut a cue at paint time, where the real layout is known.
+   *
+   * Everything before this is measured off-screen and can be optimistic - a webfont that has not loaded
+   * yet, a wide glyph. Here the actual line tells us how many rows it needs, so the cue is trimmed to the
+   * words that fit and the remainder becomes the next cue, starting at its own word's time.
+   */
+  function forceSplitCue(idx, line) {
+    const cue = state.cues && state.cues[idx];
+    if (!cue || !cue.words || cue.words.length < 2 || !line) return;
+    const keep = [];
+    let off = [];
+    const words = cue.words.slice();
+    // from the longest prefix down, take the first that paints as one row
+    for (let n = words.length - 1; n >= 1; n--) {
+      line.textContent = '';
+      for (let i = 0; i < n; i++) {
+        line.appendChild(document.createTextNode((i ? ' ' : '') + C.wordText(words[i])));
+      }
+      if (rowsIn(line) === 1) {
+        for (let i = 0; i < n; i++) keep.push(words[i]);
+        for (let i = n; i < words.length; i++) off.push(words[i]);
+        break;
+      }
+    }
+    if (!keep.length || !off.length) return;
+    const first = Object.assign({}, cue);
+    first.words = keep;
+    first.text = keep.map(C.wordText).join(' ');
+    first.end = keep[keep.length - 1].end;
+    const rest = Object.assign({}, cue);
+    rest.words = off;
+    rest.text = off.map(C.wordText).join(' ');
+    rest.start = off[0].start;
+    rest.end = cue.end;
+    state.cues.splice(idx, 1, first, rest);
+    state.timeline = new C.Timeline(state.cues);
+    state.wordLevel = C.Timeline.wordLevel(state.cues);
+    state.cueIndex = -1;
+    state.wordIndex = -2;
+    clearCue();
+    renderCue(idx);
+  }
+
   function widthSig() {
     const st = state.style;
     return [st.fontFamily, st.fontSize, st.fontWeight, st.letterSpacing || 0, st.uppercase ? 1 : 0,
@@ -1663,6 +1739,23 @@
   }
 
   /** Apply a style object to the running page, right now. */
+  /** Re-cut the rows once the face has actually loaded: an unloaded font measures short. */
+  function whenFontReady() {
+    const st = state.style;
+    if (!st || !document.fonts || !document.fonts.load) return;
+    const spec = (Number(st.fontWeight) || 400) + ' ' + (Number(st.fontSize) || 32) + 'px "' +
+      (st.fontFamily || 'Montserrat') + '"';
+    let p = null;
+    try { p = document.fonts.load(spec); } catch (e) { return; }
+    if (!p || !p.then) return;
+    p.then(function () {
+      if (!state.rawCues.length) return;
+      state._limitBias = 1;
+      state._measure = null;
+      applyTextOptions();
+    }).catch(function () { /* the face is missing; the fallback metrics already applied */ });
+  }
+
   function applyStyleNow(next) {
     const prev = state.style;
     state.style = next || state.style;
@@ -1670,6 +1763,7 @@
     if (prev.fontFamily !== state.style.fontFamily || prev.fontSize !== state.style.fontSize ||
         prev.fontWeight !== state.style.fontWeight || prev.letterSpacing !== state.style.letterSpacing ||
         prev.uppercase !== state.style.uppercase || prev.padding !== state.style.padding) {
+      whenFontReady();
       state._limitBias = 1;                       // a new width deserves a fresh measurement
     }
     if ((prev.showSoundTags !== state.style.showSoundTags ||

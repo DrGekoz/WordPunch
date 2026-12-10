@@ -1033,3 +1033,45 @@ check('a word said once has no repeat count to replay', () => {
   const out = C.cleanCues(cues, { dropStutter: true });
   eq(out[0].words[0].repeats, undefined, 'nothing to replay');
 });
+
+check('stutters are dropped from real caption cues, whose words carry text not t', () => {
+  // the shape toCuesByLine actually produces - this is the shape that printed "and and and"
+  const cues = [{ start: 0, end: 900, text: 'and and and then', words: [
+    { text: 'and', start: 0, end: 300 }, { text: 'and', start: 300, end: 600 },
+    { text: 'and', start: 600, end: 900 }, { text: 'then', start: 900, end: 1200 } ] }];
+  const out = C.cleanCues(cues, { dropStutter: true });
+  eq(out[0].text, 'and then', 'shown once');
+  eq(out[0].words[0].repeats, 3, 'and the replay count knows it was said three times');
+});
+
+check('real caption cues keep their words when nothing is toggled', () => {
+  const cues = [{ start: 0, end: 300, text: 'hey', words: [{ text: 'hey', start: 0, end: 300 }] }];
+  eq(C.cleanCues(cues, {}), cues);
+});
+
+check('line cutting measures real caption words, not undefined', () => {
+  const cue = { start: 0, end: 900, text: 'one two three four', words: [
+    { text: 'one', start: 0, end: 200 }, { text: 'two', start: 200, end: 400 },
+    { text: 'three', start: 400, end: 700 }, { text: 'four', start: 700, end: 900 } ] };
+  const rows = C.splitCuesToWidth([cue], function (text) { return text.split(' ').length * 100; }, 250);
+  eq(rows.length, 2, 'cut in two');
+  eq(rows[0].text, 'one two', 'text built from the real words');
+  eq(rows[1].text, 'three four');
+  ok(rows[0].text.indexOf('undefined') === -1, 'no undefined leaked into the caption');
+});
+
+/* ------------------------------------------------ wiring that a unit test can still guard */
+
+check('captionsDriving is defined, and the audio path cannot lose a blob to it', () => {
+  const src = fs.readFileSync(new URL('../ext/src/content.js', import.meta.url), 'utf8');
+  ok(/function captionsDriving\s*\(/.test(src), 'the helper exists');
+  ok(src.indexOf('captionsDriving()') !== -1, 'and is used');
+  // it used to be called without ever being defined: the blob send threw and no audio reached the engine
+  ok(/try \{ bufferOnly = captionsDriving\(\); \} catch/.test(src), 'with a fallback if it throws');
+});
+
+check('both engines remember their audio, or a censored word has nothing to listen to', () => {
+  const src = fs.readFileSync(new URL('../ext/src/offscreen.js', import.meta.url), 'utf8');
+  const hits = src.split('rememberAudio(startMediaMs').length - 1;
+  ok(hits >= 2, 'parakeet and moonshine both keep the audio (' + hits + ')');
+});

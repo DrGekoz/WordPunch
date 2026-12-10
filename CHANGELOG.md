@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.9
+
+- **Why the swears never landed: `captionsDriving()` was called but never defined.** Every audio segment
+  threw a ReferenceError while building the message, before it was sent - so nothing reached the engine,
+  the audio ring stayed empty, and every recovery window answered "outside the audio buffer". The captions
+  themselves came from YouTube so the screen still looked fine, which is exactly why it looked like only
+  the swears were broken. The helper is defined now, and a failed mode check can no longer cost the audio.
+- **Moonshine never kept its audio either**, so on that engine the ring was empty regardless. Both engine
+  branches now call `rememberAudio`.
+- **Stutters now actually collapse.** Cue words carry `text`, and the cleaning pass was reading `t`, so
+  every word looked empty and "and and and" survived untouched. Both shapes are read now, and the line
+  splitter uses the same accessor instead of producing "undefined".
+- **One line means one line.** The overflow check tested `scrollWidth`, which a wrapped line never
+  exceeds - so it could not fire. It measures painted rows now, cuts slightly tighter and repaints, and as
+  a last resort cuts the cue itself at paint time, where the real layout is known.
+- Rows are re-cut once the webfont has loaded, since an unloaded face measures short.
+
 ## 1.7.8
 
 - **Re-animate stutters**: a sub-toggle under Drop stuttering. The collapsed word still animates once for

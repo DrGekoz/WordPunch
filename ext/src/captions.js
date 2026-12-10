@@ -555,6 +555,13 @@
   const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'uhm', 'erm', 'er', 'ah', 'ahh', 'eh', 'hmm', 'mm',
     'mmm', 'uhuh', 'mhm', 'hm']);
 
+  /** A cue word's text. Caption cues carry `text`; the splitter's own rows carry `t`. */
+  function wordText(w) {
+    if (!w) return '';
+    if (w.t != null) return String(w.t);
+    return String(w.text == null ? '' : w.text);
+  }
+
   /** Letters and digits only, lowercased, for comparing two spoken words. */
   function spokenKey(text) {
     return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -581,7 +588,7 @@
       const kept = [];
       for (let w = 0; w < words.length; w++) {
         const word = words[w];
-        const k = spokenKey(word.t);
+        const k = spokenKey(wordText(word));
         if (!k) { kept.push(word); prevWord = word; continue; }
         if (dropFillers && FILLERS.has(k)) continue;
         if (dropStutter && k === prevKey) {
@@ -601,7 +608,7 @@
       if (!kept.length) continue;                                        // the whole cue was a stutter
       const row = Object.assign({}, cue);
       row.words = kept;
-      row.text = kept.map(function (w) { return w.t; }).join(' ');
+      row.text = kept.map(wordText).join(' ');
       out.push(row);
     }
     return out.length ? out : cues || [];
@@ -625,11 +632,12 @@
       let text = '';
       for (let w = 0; w < words.length; w++) {
         const word = words[w];
-        const next = text ? text + ' ' + word.t : word.t;
+        const wt = wordText(word);
+        const next = text ? text + ' ' + wt : wt;
         if (row.length && measure(next) > limit) {
           out.push(rowOf(cue, row, text));
           row = [word];
-          text = word.t;
+          text = wt;
         } else {
           row.push(word);
           text = next;
@@ -806,6 +814,7 @@
 
   globalThis.WordPunchCaptions = {
     cleanCues: cleanCues,
+    wordText: wordText,
     splitCuesToWidth: splitCuesToWidth,
     dropShadowFilter: dropShadowFilter,
     tidy: tidy,

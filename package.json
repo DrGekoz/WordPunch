@@ -1,6 +1,6 @@
 {
   "name": "wordpunch",
-  "version": "1.7.8",
+  "version": "1.7.9",
   "private": true,
   "description": "WordPunch - kinetic word-by-word YouTube subtitles (Manifest V3 extension + local style server)",
   "type": "module",

@@ -408,6 +408,7 @@ async function handleBlob(msg) {
   } else {
     // Parakeet is still downloading: Moonshine keeps the words coming in the meantime.
     const pipe = moonshinePipe || await loadMoonshine();
+    rememberAudio(startMediaMs, pcm);         // without this an early censored word has no audio to revisit
     const out = await pipe(pcm, { chunk_length_s: 20, stride_length_s: 3, return_timestamps: 'word' });
     words = normWords(out && out.chunks, startMediaMs, spanMediaMs, wallMs);
     engineName = 'moonshine';
