@@ -317,6 +317,7 @@
         // word came out in the first speaker's colour
         const out = { text: text, start: w.start, end: w.end, tag: !!tag };
         if (w.spk !== undefined) out.spk = w.spk;
+        if (w.nsfw) out.nsfw = true;      // a recovered swear must stay coloured after re-wrapping
         words.push(out);
       }
       if (!words.length) continue;

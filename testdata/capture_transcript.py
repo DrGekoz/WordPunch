@@ -16,7 +16,7 @@ import websocket
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 9222
-URL = "http://127.0.0.1:8801/watch?v=localtest01"
+URL = os.environ.get("WP_TEST_URL", "https://www.youtube.com/watch?v=D9Ihs241zeg")
 
 
 def http(path):
@@ -63,7 +63,8 @@ def main():
     b = S(ws)
     tab = None
     try:
-        tab = b.send("Target.createTarget", url=URL, muted=True, background=True)["targetId"]
+        # foreground: a backgrounded renderer defers content-script execution, which made the harness flaky
+        tab = b.send("Target.createTarget", url=URL, muted=True, background=False)["targetId"]
         p = S(ws, b.send("Target.attachToTarget", targetId=tab, flatten=True)["sessionId"])
         p.send("Runtime.enable")
         p.send("Page.enable")
@@ -75,7 +76,7 @@ def main():
 
         for _ in range(20):
             time.sleep(2)
-            ok = p.eval("""(() => { const v = document.getElementById('v'); if (!v) return 0;
+            ok = p.eval("""(() => { const v = document.querySelector('video'); if (!v) return 0;
                 v.muted = true; v.volume = 0;
                 if (v.paused) v.play().catch(function(){});
                 return v.duration > 0 ? 1 : 0; })()""")
@@ -87,10 +88,10 @@ def main():
         stall = 0
         while time.time() - started < max_seconds:
             time.sleep(20)
-            p.eval("""(() => { const v = document.getElementById('v');
+            p.eval("""(() => { const v = document.querySelector('video');
                 if (v && v.paused) v.play().catch(function(){}); return 1; })()""")
             words = json.loads(p.eval(DUMP) or "[]")
-            state = json.loads(p.eval("""(() => { const v = document.getElementById('v');
+            state = json.loads(p.eval("""(() => { const v = document.querySelector('video');
                 return JSON.stringify({t: Math.round(v.currentTime), d: Math.round(v.duration)}); })()"""))
             print(f"  [{int(time.time()-started):>4}s] playhead={state['t']}/{state['d']}s words={len(words)}", flush=True)
             if len(words) == last_count:

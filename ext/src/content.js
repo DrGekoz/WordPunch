@@ -6,6 +6,7 @@
   const D = globalThis.WordPunchDefaults;
   const C = globalThis.WordPunchCaptions;
   const F = globalThis.WordPunchFonts;
+  const H = globalThis.WordPunchHybrid;
   const LOG = '[WordPunch]';
   const STYLE_KEY = 'wpStyle';
   const NO_CAPS_KEY = 'wpNoCaptions';
@@ -140,7 +141,8 @@
     const charSets = [];
     cue.words.forEach(function (w, i) {
       const span = document.createElement('span');
-      span.className = 'wp-w' + (w.tag ? ' wp-tag' : '');
+      span.className = 'wp-w' + (w.tag ? ' wp-tag' : '') + (w.nsfw ? ' wp-nsfw' : '');
+      if (w.nsfw) span.style.color = state.style.nsfwHighlight || '#FF2D2D';
       const chars = [];
       if (isActive && anim === 'typewriter') {
         // one span per letter so the word can be typed out at its own pace
@@ -625,6 +627,11 @@
     const wasLocal = LOCAL.on;
     stopLocal();
     LOCAL.words = [];
+    LOCAL.hybridTokens = null;
+    LOCAL.hybridKey = '';
+    HYBRID.cues = null;
+    HYBRID.forKey = null;
+    HYBRID.heard = {};
     LOCAL.videoKey = next;
     LOCAL.session += 1;
     state.rawCues = [];
@@ -698,13 +705,94 @@
       d.wpCueStart = cues.length ? String(cues[cues.length - 1].start) : '';
       d.wpRate = String((state.video && state.video.playbackRate) || 1);
       d.wpSkipped = String(LOCAL.skipped || 0);
+      d.wpNsfw = String((LOCAL.hybridTokens || []).filter(function (t) { return t.nsfw; }).length);
+      d.wpHybrid = HYBRID.note || '';
     } catch (e) { /* ignore */ }
+  }
+
+  /* ------------------------------------------------ censored-word recovery (hybrid) */
+
+  const HYBRID = { cues: null, forKey: null, heard: {}, busy: false, lastRun: 0, note: '' };
+
+  /** The YouTube caption track, fetched once per video: its text is the readable base transcript. */
+  async function hybridCues() {
+    if (HYBRID.cues && HYBRID.forKey === LOCAL.videoKey) return HYBRID.cues;
+    // the page bridge answers with the player payload, whose caption list is on .tracks
+    const info = await requestTracks();
+    let tracks = (info && Array.isArray(info.tracks)) ? info.tracks : (Array.isArray(info) ? info : null);
+    HYBRID.note = 'bridge:' + (tracks ? tracks.length : 'null');
+    if (!tracks || !tracks.length) {
+      tracks = await tracksFromPageHtml();
+      HYBRID.note += ' html:' + (tracks ? tracks.length : 'null');
+    }
+    const track = pickTrack(tracks, 'asr') || pickTrack(tracks, 'first');
+    if (!track) { HYBRID.note += ' no-track'; return null; }
+    let cues = null;
+    try { cues = await fetchTrackCues(track); } catch (e) {
+      HYBRID.note += ' fetch-err:' + String((e && e.message) || e).slice(0, 40);
+      return null;
+    }
+    if (!cues || !cues.length) { HYBRID.note += ' cues:0'; return null; }
+    HYBRID.cues = cues;
+    HYBRID.forKey = LOCAL.videoKey;
+    HYBRID.heard = {};
+    return cues;
+  }
+
+  /**
+   * Listen again where YouTube censored a word, then show the YouTube text timed by the local model.
+   * Cheap when no markers are present: one track fetch and an alignment, no audio round trips.
+   */
+  async function hybridPass() {
+    if (H == null) { HYBRID.note = 'no-module'; return; }
+    if (HYBRID.busy) return;
+    if (!state.style || state.style.recoverSwears === false) return;
+    if (!LOCAL.words.length) return;
+    if (Date.now() - HYBRID.lastRun < 2500) return;
+    HYBRID.lastRun = Date.now();
+    HYBRID.busy = true;
+    try {
+      const cues = await hybridCues();
+      if (!cues) { HYBRID.note = 'no-cues (' + HYBRID.note + ')'; return; }
+      HYBRID.note = 'cues:' + cues.length + ' kind:' + (track.kind || 'manual');
+      const toks = H.alignTokens(H.tokenize(cues), LOCAL.words);
+      const wins = H.recoveryWindows(toks);
+      const newest = LOCAL.words[LOCAL.words.length - 1].end;
+      let budget = 4;
+      for (const w of wins) {
+        if (budget <= 0) break;
+        if (HYBRID.heard[w.tokenIndex]) continue;
+        if (w.end > newest) continue;          // that audio has not been heard yet
+        budget--;
+        const res = await new Promise(function (resolve) {
+          chrome.runtime.sendMessage(
+            { source: 'wp-content', type: 'wp:whisper-window', startMs: w.start, endMs: w.end, session: LOCAL.session },
+            function (x) { void chrome.runtime.lastError; resolve(x); }
+          );
+        });
+        if (res && res.words && res.words.length) HYBRID.heard[w.tokenIndex] = res.words;
+      }
+      HYBRID.note = 'cues:' + cues.length + ' markers:' + wins.length + ' heard:' + Object.keys(HYBRID.heard).length;
+      const merged = H.applyRecovered(toks, wins, HYBRID.heard);
+      LOCAL.hybridTokens = merged.map(function (t) {
+        return { text: t.text, start: t.start, end: t.end, nsfw: !!t.nsfw };
+      });
+      LOCAL.hybridKey = LOCAL.videoKey;
+      rebuildFromLocalWords();
+    } catch (e) {
+      HYBRID.note = 'err:' + String((e && e.message) || e).slice(0, 60);
+    } finally {
+      HYBRID.busy = false;
+    }
   }
 
   function rebuildFromLocalWords() {
     breadcrumb();
     if (!LOCAL.words.length) return;
-    const cues = C.groupCues(LOCAL.words.slice().sort(function (a, b) { return a.start - b.start; }));
+    const source = (LOCAL.hybridTokens && LOCAL.hybridTokens.length && LOCAL.hybridKey === LOCAL.videoKey)
+      ? LOCAL.hybridTokens
+      : LOCAL.words;
+    const cues = C.groupCues(source.slice().sort(function (a, b) { return a.start - b.start; }));
     if (!cues.length) return;
     state.rawCues = cues;
     applyTextOptions();
@@ -863,6 +951,8 @@
         if (C.mergeWords(LOCAL.words, res.words)) {
           rebuildFromLocalWords();
           saveCache();
+          // then fold in the YouTube text and listen back for any censored words
+          hybridPass();
         }
       });
     }, 300);
@@ -923,8 +1013,10 @@
   }
 
   async function activate() {
+    console.log('[WordPunch] activate: kind=' + pageKind() + ' shouldRun=' + shouldRun() + ' href=' + location.pathname);
     if (!shouldRun()) { deactivate('off'); return; }
     const video = findVideo();
+    console.log('[WordPunch] activate: video=' + (video ? video.tagName + ' dur=' + video.duration : 'none') + ' localWanted=' + localWanted());
     if (!video) { state.stage = 'no-video'; return; }
     state.video = video;
     const vid = state.kind === 'shorts' ? (location.pathname.split('/')[2] || '') : videoIdFromUrl();
@@ -1252,7 +1344,11 @@
       sync('href');
     }
     if (shouldRun() && (!state.active || !state.timeline) && state.stage !== 'loading') {
-      if (!state.video || !document.contains(state.video)) sync('watchdog');
+      if (!state.video || !document.contains(state.video)) {
+        Promise.resolve(sync('watchdog')).catch(function (e) {
+          console.error('[WordPunch] watchdog sync failed:', (e && (e.stack || e.message)) || e);
+        });
+      }
     }
   }, 1200);
 
@@ -1277,7 +1373,10 @@
   readStyle(function () {
     ensureCss();
     ensureFont();
-    sync('boot');
+    // never let a rejected sync vanish silently - it used to stop captions with no trace
+    Promise.resolve(sync('boot')).catch(function (e) {
+      console.error('[WordPunch] sync failed:', (e && (e.stack || e.message)) || e);
+    });
   });
 
   console.log(LOG + ' content script ready');

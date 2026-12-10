@@ -56,6 +56,7 @@
         "src/defaults.js",
         "src/captions.js",
         "src/fonts.js",
+        "src/hybrid.js",
         "src/content.js"
       ],
       "run_at": "document_start",

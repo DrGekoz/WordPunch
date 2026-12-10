@@ -143,6 +143,8 @@
     $('accentColor').value = toHex(s.accentColor);
     $('uppercase').checked = !!s.uppercase;
     $('hideUpcoming').checked = !!s.hideUpcoming;
+    $('recoverSwears').checked = s.recoverSwears !== false;
+    $('recoverRow').hidden = !s.localCaptions;
     $('showSoundTags').checked = !!s.showSoundTags;
     $('breakOnCapital').checked = s.breakOnCapital !== false;
     $('localCaptions').checked = !!s.localCaptions;
@@ -679,6 +681,7 @@
     $('shortsOn').addEventListener('change', function (e) { setStyle({ shortsOn: e.target.checked }, true); });
     $('uppercase').addEventListener('change', function (e) { setStyle({ uppercase: e.target.checked }); });
     $('hideUpcoming').addEventListener('change', function (e) { setStyle({ hideUpcoming: e.target.checked }); });
+    $('recoverSwears').addEventListener('change', function (e) { setStyle({ recoverSwears: e.target.checked }); });
     $('showSoundTags').addEventListener('change', function (e) { setStyle({ showSoundTags: e.target.checked }, true); });
     $('breakOnCapital').addEventListener('change', function (e) { setStyle({ breakOnCapital: e.target.checked }, true); });
     $('nsfwHighlight').addEventListener('input', function (e) { setStyle({ nsfwHighlight: e.target.value }); });

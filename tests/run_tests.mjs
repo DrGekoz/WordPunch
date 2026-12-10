@@ -17,10 +17,12 @@ function load(rel) {
 load('src/captions.js');
 load('src/fonts.js');
 load('src/defaults.js');
+load('src/hybrid.js');
 
 const C = globalThis.WordPunchCaptions;
 const F = globalThis.WordPunchFonts;
 const D = globalThis.WordPunchDefaults;
+const H = globalThis.WordPunchHybrid;
 
 let pass = 0;
 let fail = 0;
@@ -545,6 +547,146 @@ setTimeout(() => {
   check('sparse words do not count as covered', () => {
     const words = [{ text: 'a', start: 0, end: 300 }, { text: 'b', start: 5900, end: 6100 }];
     ok(!C.cacheCovers(words, 0, 6000), 'two words across six seconds is not a transcript');
+  });
+
+  /* ---- censored-word recovery ---- */
+
+  check('markers are recognised, caption noise is not a word', () => {
+    ok(H.isMarker('[_]'), '[_] is a marker');
+    ok(H.isMarker('[___]'), '[___] is a marker');
+    ok(!H.isMarker('hello'), 'a word is not a marker');
+    ok(H.isNoise('[Music]'), '[Music] is noise');
+    ok(H.isNoise('(laughs)'), '(laughs) is noise');
+    ok(!H.isNoise('[_]'), 'a marker must survive the noise filter');
+  });
+
+  check('tokens keep markers and drop noise', () => {
+    const toks = H.tokenize([{ start: 0, end: 2000, text: 'well [_] that [Music] was fun' }]);
+    eq(toks.length, 5);
+    eq(toks[1].text, '[_]');
+    ok(toks[1].marker, 'second token is a marker');
+    eq(toks[2].text, 'that');
+    eq(toks[4].text, 'fun');
+  });
+
+  check('local words give each token its time', () => {
+    const toks = H.tokenize([{ start: 0, end: 900, text: 'the big [_] lie' }]);
+    const local = [
+      { text: 'the', start: 100, end: 200 },
+      { text: 'big', start: 300, end: 500 },
+      { text: 'lie', start: 800, end: 950 }
+    ];
+    const aligned = H.alignTokens(toks, local);
+    eq(aligned[0].start, 100);
+    eq(aligned[1].start, 300);
+    eq(aligned[3].start, 800);
+    // the marker is interpolated between "big" and "lie"
+    ok(aligned[2].start >= 500 && aligned[2].start <= 800, 'marker time falls between its neighbours');
+  });
+
+  check('recovery window spans the words either side', () => {
+    const aligned = [
+      { text: 'that', start: 1000, end: 1200, marker: false },
+      { text: '[_]', start: 1250, end: 1400, marker: true },
+      { text: 'awful', start: 1450, end: 1700, marker: false }
+    ];
+    const w = H.recoveryWindows(aligned, { padMs: 100 });
+    eq(w.length, 1);
+    eq(w[0].start, 1100);   // 1200 - 100
+    eq(w[0].end, 1550);     // 1450 + 100
+    eq(w[0].before, 'that');
+    eq(w[0].after, 'awful');
+  });
+
+  check('consecutive markers become one window', () => {
+    const aligned = [
+      { text: 'so', start: 0, end: 200, marker: false },
+      { text: '[_]', start: 200, end: 300, marker: true },
+      { text: '[_]', start: 300, end: 400, marker: true },
+      { text: 'then', start: 600, end: 800, marker: false }
+    ];
+    const w = H.recoveryWindows(aligned, { padMs: 0 });
+    eq(w.length, 1);
+    eq(w[0].markerCount, 2);
+  });
+
+  check('a huge gap is capped so the model is not asked for a minute of audio', () => {
+    const aligned = [
+      { text: 'so', start: 0, end: 200, marker: false },
+      { text: '[_]', start: 200, end: 300, marker: true },
+      { text: 'then', start: 9000, end: 9200, marker: false }
+    ];
+    const w = H.recoveryWindows(aligned, { padMs: 0, maxMs: 4000 });
+    ok(w[0].capped, 'window was capped');
+    eq(w[0].end - w[0].start, 4000);
+  });
+
+  check('recovered swears replace the marker and are flagged', () => {
+    const toks = [
+      { text: 'that', start: 1000, end: 1200, marker: false },
+      { text: '[_]', start: 1250, end: 1400, marker: true, cueStart: 0, cueEnd: 2000 },
+      { text: 'awful', start: 1450, end: 1700, marker: false }
+    ];
+    const windows = H.recoveryWindows(toks, { padMs: 100 });
+    const heard = { 1: [
+      { text: 'that', start: 1010, end: 1190 },
+      { text: 'fucking', start: 1260, end: 1420 },
+      { text: 'awful', start: 1460, end: 1690 }
+    ] };
+    const out = H.applyRecovered(toks, windows, heard);
+    eq(out.length, 3, 'anchors stay, marker replaced by one swear');
+    eq(out[1].text, 'fucking');
+    ok(out[1].nsfw, 'swear is flagged');
+    ok(!out[0].nsfw && !out[2].nsfw, 'anchor words are not flagged as swears');
+  });
+
+  check('a run of swears is fully recovered', () => {
+    const toks = [
+      { text: 'you', start: 0, end: 200, marker: false },
+      { text: '[_]', start: 200, end: 300, marker: true },
+      { text: 'idiot', start: 900, end: 1100, marker: false }
+    ];
+    const windows = H.recoveryWindows(toks, { padMs: 50 });
+    const heard = { 1: [
+      { text: 'you', start: 0, end: 200 },
+      { text: 'fucking', start: 240, end: 480 },
+      { text: 'stupid', start: 500, end: 760 },
+      { text: 'idiot', start: 900, end: 1100 }
+    ] };
+    const out = H.applyRecovered(toks, windows, heard);
+    const swears = out.filter(function (t) { return t.nsfw; }).map(function (t) { return t.text; });
+    eq(swears.join(' '), 'fucking stupid');
+  });
+
+  check('nothing recovered leaves the marker in place', () => {
+    const toks = [{ text: 'so', start: 0, end: 100, marker: false },
+                  { text: '[_]', start: 100, end: 200, marker: true, cueStart: 0, cueEnd: 300 },
+                  { text: 'then', start: 300, end: 400, marker: false }];
+    const out = H.applyRecovered(toks, H.recoveryWindows(toks, {}), {});
+    eq(out[1].text, '[_]');
+  });
+
+  check('rebuilt cues carry the swear flag to the renderer', () => {
+    const toks = [
+      { text: 'that', start: 1000, end: 1200, marker: false },
+      { text: 'fucking', start: 1250, end: 1400, marker: false, nsfw: true },
+      { text: 'awful', start: 1450, end: 1700, marker: false }
+    ];
+    const cues = H.toCues(toks, 700);
+    eq(cues.length, 1);
+    ok(cues[0].words[1].nsfw, 'the swear keeps its flag');
+    ok(!cues[0].words[0].nsfw, 'the anchor does not');
+  });
+
+  check('a recovered swear keeps its flag through re-wrapping', () => {
+    const cues = [{ start: 0, end: 900, text: 'that fucking mess', level: 1, words: [
+      { text: 'that', start: 0, end: 200 },
+      { text: 'fucking', start: 200, end: 500, nsfw: true },
+      { text: 'mess', start: 500, end: 900 }
+    ] }];
+    const out = C.applyTextOptions(cues, false);
+    ok(out[0].words[1].nsfw, 'swear flag survived');
+    ok(!out[0].words[0].nsfw, 'anchor word not flagged');
   });
 
   console.log(pass + ' passed, ' + fail + ' failed');

@@ -1,0 +1,269 @@
+/**
+ * Censored-word recovery for YouTube auto-captions.
+ *
+ * YouTube's automatic track is the readable transcript - it has punctuation and it gets most words
+ * right - but it replaces every swear with a marker like [_], and it collapses a run of swears into
+ * that single marker. The local model hears the words correctly and knows when they were said, so the
+ * two are combined:
+ *
+ *   1. take the YouTube cues as the text,
+ *   2. take the local transcript as the clock,
+ *   3. for every marker, listen again between the word before it and the word after it, and put the
+ *      real words back.
+ *
+ * Everything here is pure so it can be tested without a browser, a model or a video.
+ */
+(function (root) {
+  'use strict';
+
+  /** A marker is YouTube's stand-in for a swear: [_], [__], [___] ... */
+  function isMarker(text) {
+    return /^\[_+\]$/.test(String(text || '').trim());
+  }
+
+  /** Strip caption furniture that is not speech: [Music], [Applause], (laughs), speaker labels. */
+  function isNoise(text) {
+    const t = String(text || '').trim();
+    if (!t) return true;
+    if (isMarker(t)) return false;
+    if (/^\[[^\]]*\]$/.test(t) || /^\([^)]*\)$/.test(t)) return true;
+    if (/^>>/.test(t) || /^-[-\s]*$/.test(t)) return true;
+    return false;
+  }
+
+  /**
+   * Flatten cues into tokens. Each cue's words share the cue's time span, so a token starts out with
+   * the cue's start and end; alignment replaces those with real word times where the local model heard
+   * something.
+   */
+  function tokenize(cues) {
+    const tokens = [];
+    for (const cue of cues || []) {
+      const start = Math.max(0, Number(cue.start) || 0);
+      const end = Math.max(start + 1, Number(cue.end) || start + 1);
+      const words = String(cue.text || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .split(' ')
+        .filter(function (w) { return w.length; });
+      for (const w of words) {
+        if (isNoise(w)) continue;
+        tokens.push({ text: w, start: start, end: end, marker: isMarker(w), cueStart: start, cueEnd: end });
+      }
+    }
+    return tokens;
+  }
+
+  function norm(text) {
+    return String(text || '').toLowerCase().replace(/[^a-z0-9']/g, '');
+  }
+
+  /**
+   * Give each YouTube token a real time by aligning it against the local transcript.
+   *
+   * The local words are the clock. Tokens that match a local word take that word's times; markers and
+   * anything the local model missed are interpolated between their aligned neighbours, which is exactly
+   * what the marker recovery needs to know where to listen.
+   */
+  function alignTokens(tokens, localWords) {
+    const local = (localWords || []).filter(function (w) { return w && w.text; });
+    const localKeys = local.map(function (w) { return norm(w.text); });
+
+    let i = 0; // index into tokens
+    let j = 0; // index into local words
+    const aligned = tokens.map(function (t) { return { text: t.text, marker: t.marker, start: null, end: null, cueStart: t.cueStart, cueEnd: t.cueEnd }; });
+
+    while (i < aligned.length && j < local.length) {
+      const t = aligned[i];
+      if (t.marker) { i++; continue; }
+      const want = norm(t.text);
+      if (want && want === localKeys[j]) {
+        t.start = Math.round(local[j].start);
+        t.end = Math.round(local[j].end || local[j].start + 120);
+        i++; j++;
+        continue;
+      }
+      // look ahead a little: ASR drops or repeats words, so a strict cursor desynchronises fast
+      let found = -1;
+      for (let k = 1; k <= 6 && j + k < localKeys.length; k++) {
+        if (localKeys[j + k] === want) { found = j + k; break; }
+      }
+      if (found >= 0) {
+        j = found;
+        continue;
+      }
+      let skipToken = -1;
+      for (let k = 1; k <= 4 && i + k < aligned.length; k++) {
+        if (!aligned[i + k].marker && norm(aligned[i + k].text) === localKeys[j]) { skipToken = i + k; break; }
+      }
+      if (skipToken >= 0) { i = skipToken; continue; }
+      i++;
+      j++;
+    }
+
+    interpolate(aligned);
+    return aligned;
+  }
+
+  /** Fill the gaps: anything without a time borrows the space between its aligned neighbours. */
+  function interpolate(tokens) {
+    let prev = null;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t.start !== null) { prev = t; continue; }
+      let nextIdx = -1;
+      for (let k = i + 1; k < tokens.length; k++) {
+        if (tokens[k].start !== null) { nextIdx = k; break; }
+      }
+      const from = prev ? prev.end : t.cueStart;
+      const to = nextIdx >= 0 ? tokens[nextIdx].start : Math.max(from + 200, t.cueEnd);
+      // count the run of unknowns so they share the gap evenly
+      let run = 1;
+      for (let k = i + 1; k < tokens.length && tokens[k].start === null; k++) run++;
+      const step = Math.max(60, (to - from) / (run + 1));
+      const pos = from + step * (1 + (i - (prev ? tokens.indexOf(prev) + 1 : 0)));
+      t.start = Math.round(Math.min(to - 40, pos));
+      t.end = Math.round(Math.max(t.start + 60, t.start + step - 20));
+    }
+    return tokens;
+  }
+
+  /**
+   * Work out where to listen again for each censored marker.
+   *
+   * The window is bounded by the words either side of the marker - not a fixed duration - so a run of
+   * swears that YouTube collapsed into one marker is covered in full. A little padding is added on each
+   * side so the model hears the anchor words themselves and can be matched against them.
+   */
+  function recoveryWindows(tokens, opts) {
+    const padMs = (opts && opts.padMs) || 150;
+    const maxMs = (opts && opts.maxMs) || 6000;
+    const windows = [];
+    let i = 0;
+    while (i < tokens.length) {
+      if (!tokens[i].marker) { i++; continue; }
+      let firstMarker = i;
+      let lastMarker = i;
+      while (lastMarker + 1 < tokens.length && tokens[lastMarker + 1].marker) lastMarker++;
+      const before = firstMarker > 0 ? tokens[firstMarker - 1] : null;
+      let after = lastMarker + 1 < tokens.length ? tokens[lastMarker + 1] : null;
+
+      const startMs = Math.max(0, (before ? before.end : tokens[firstMarker].start) - padMs);
+      let endMs = (after ? after.start : tokens[lastMarker].end) + padMs;
+      let capped = false;
+      if (endMs - startMs > maxMs) {
+        endMs = startMs + maxMs;
+        capped = true;
+      }
+      windows.push({
+        tokenIndex: firstMarker,
+        markerCount: lastMarker - firstMarker + 1,
+        start: Math.round(startMs),
+        end: Math.round(endMs),
+        before: before ? before.text : null,
+        after: after ? after.text : null,
+        capped: capped
+      });
+      i = lastMarker + 1;
+    }
+    return windows;
+  }
+
+  /**
+   * Put recovered words back into the transcript.
+   *
+   * The anchor words are listening points only: they are removed from the recovered text at the edges
+   * (matched by text, and by being outside the marker span) so nothing is duplicated, and everything
+   * that remains between them takes the marker's place and is flagged as a swear.
+   */
+  function applyRecovered(tokens, windows, heard) {
+    // heard: { [tokenIndex]: [{text, start, end}] }
+    const out = [];
+    let skipUntil = -1;
+    for (let i = 0; i < tokens.length; i++) {
+      if (i <= skipUntil) continue;
+      const t = tokens[i];
+      if (!t.marker) { out.push(t); continue; }
+
+      let lastMarker = i;
+      while (lastMarker + 1 < tokens.length && tokens[lastMarker + 1].marker) lastMarker++;
+      skipUntil = lastMarker;
+
+      const win = (windows || []).find(function (w) { return w.tokenIndex === i; });
+      const heardWords = (heard && heard[i]) || [];
+      const before = win && win.before ? norm(win.before) : '';
+      const after = win && win.after ? norm(win.after) : '';
+
+      const inner = [];
+      for (const w of heardWords) {
+        const key = norm(w.text);
+        if (!key) continue;
+        if (before && key === before && w.start <= (win.start + 400)) continue;   // the anchor itself
+        if (after && key === after && w.end >= (win.end - 400)) continue;
+        inner.push(w);
+      }
+
+      if (!inner.length) {
+        // nothing recovered: keep the marker so the transcript is honest about the gap
+        out.push(t);
+        continue;
+      }
+      for (const w of inner) {
+        out.push({
+          text: w.text,
+          start: Math.round(w.start),
+          end: Math.round(w.end),
+          marker: false,
+          nsfw: true,
+          recovered: true,
+          cueStart: t.cueStart,
+          cueEnd: t.cueEnd
+        });
+      }
+    }
+    return out;
+  }
+
+  /** Group tokens back into caption lines, keeping the times of the first and last word in each. */
+  function toCues(tokens, maxGapMs) {
+    const gap = maxGapMs || 700;
+    const cues = [];
+    let current = null;
+    for (const t of tokens) {
+      if (!current || t.start - current.end > gap || current.words.length >= 9) {
+        if (current) cues.push(current);
+        current = { start: t.start, end: t.end, words: [] };
+      }
+      current.words.push(t);
+      current.end = Math.max(current.end, t.end);
+    }
+    if (current) cues.push(current);
+    return cues.map(function (c) {
+      return {
+        start: c.start,
+        end: c.end,
+        text: c.words.map(function (w) { return w.text; }).join(' '),
+        words: c.words.map(function (w) {
+          const o = { text: w.text, start: w.start, end: w.end };
+          if (w.nsfw) o.nsfw = true;
+          return o;
+        })
+      };
+    });
+  }
+
+  const api = {
+    isMarker: isMarker,
+    isNoise: isNoise,
+    tokenize: tokenize,
+    alignTokens: alignTokens,
+    interpolate: interpolate,
+    recoveryWindows: recoveryWindows,
+    applyRecovered: applyRecovered,
+    toCues: toCues,
+    norm: norm
+  };
+
+  root.WordPunchHybrid = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

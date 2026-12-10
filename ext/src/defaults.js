@@ -28,6 +28,8 @@
     localCaptions: false,   // local Whisper in place of YouTube's own captions
     nsfwHighlight: '#FF2D2D',   // only used while local captions are on
     hideUpcoming: true,
+    // put the real words back where YouTube censored them (uses the local model)
+    recoverSwears: true,
     // speaker colours: assigned in the order people first speak, adjustable in the panel
     speakers: { enabled: true, colors: ['#FFD400', '#4BC0FF'] },
     showSoundTags: false,
