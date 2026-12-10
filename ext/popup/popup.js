@@ -605,28 +605,43 @@
       return;
     }
 
-    function buildBlock() {
+    /* Each row is cut to the width of this box, so a long line continues on the next line instead of
+       wrapping underneath itself or shrinking. Same splitter the page uses, measured here. */
+    function buildBlock(measure, limit) {
       const el = document.createElement('div');
       el.className = 'wp-block';
       const idx = typeof snap.wordIndex === 'number' ? snap.wordIndex : -1;
       snap.rows.forEach(function (row) {
-        const line = document.createElement('div');
-        line.className = 'wp-line' + (row.active ? '' : ' wp-idle');
-        line.style.cssText = cssFor(st);
-        row.words.forEach(function (w, i) {
-          const span = document.createElement('span');
-          span.className = 'wp-w';
-          span.textContent = w;
-          if (row.active) {
-            if (i === idx) span.classList.add('wp-cur');
-            else if (i > idx && st.hideUpcoming) span.classList.add('wp-hid');
-          }
-          line.appendChild(span);
-          if (i < row.words.length - 1) line.appendChild(document.createTextNode(' '));
+        const pieces = cutWords(row.words, measure, limit);
+        let offset = 0;
+        pieces.forEach(function (piece) {
+          const line = document.createElement('div');
+          line.className = 'wp-line' + (row.active ? '' : ' wp-idle');
+          line.style.cssText = cssFor(st);
+          const base = offset;
+          offset += piece.length;
+          piece.forEach(function (w, i) {
+            const span = document.createElement('span');
+            span.className = 'wp-w';
+            span.textContent = w;
+            if (row.active) {
+              if (base + i === idx) span.classList.add('wp-cur');
+              else if (base + i > idx && st.hideUpcoming) span.classList.add('wp-hid');
+            }
+            line.appendChild(span);
+            if (i < piece.length - 1) line.appendChild(document.createTextNode(' '));
+          });
+          el.appendChild(line);
         });
-        el.appendChild(line);
       });
       return el;
+    }
+
+    function cutWords(words, measure, limit) {
+      if (!limit || words.length < 2) return [words];
+      const cue = { words: words.map(function (t) { return { t: t }; }), text: words.join(' ') };
+      const rows = C.splitCuesToWidth([cue], measure, limit);
+      return rows.map(function (r) { return r.words.map(function (w) { return w.t; }); });
     }
 
     const block = $('previewBlock');
@@ -639,12 +654,23 @@
     root.style.setProperty('--wp-accent', st.accentColor || '#FFD400');
     root.style.setProperty('--wp-anim', (st.animMs || 180) + 'ms');
     root.style.setProperty('--wp-drop', C.dropShadowFilter(st));
-    root.appendChild(buildBlock());
     block.appendChild(root);
 
-    box.style.aspectRatio = 'auto';
-    box.style.minHeight = '0';
-    box.style.height = Math.ceil(root.getBoundingClientRect().height + 20) + 'px';
+    // a hidden line in the same style, used to measure how wide each candidate row paints
+    const probe = document.createElement('div');
+    probe.className = 'wp-line prev-measure';
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = cssFor(st);
+    root.appendChild(probe);
+    const limit = Math.max(60, boxW - 10);
+    const measure = function (text) {
+      probe.textContent = text;
+      return probe.getBoundingClientRect().width;
+    };
+
+    root.appendChild(buildBlock(measure, limit));
+
+    // the box has a fixed height in CSS, so nothing here resizes it
   }
 
   function renderPreview() {

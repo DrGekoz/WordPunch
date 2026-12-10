@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.6
+
+- **The panel says "Live preview" again**, permanently, with the current state beside it (the track name,
+  "no video", "loading captions..."), so the label never disappears when the status changes.
+- **The preview box is a fixed size.** It used to be measured from its own content and grew or shrank with
+  every caption, which moved the whole panel around. It is now a fixed 124px, content centred, overflow
+  clipped.
+- **The preview cuts long lines too.** A row wider than the panel is cut at the word that overflows and
+  continues on the next line, using the same splitter as the page, so the preview never wraps a line
+  underneath itself or shrinks it to fit.
+
 ## 1.7.5
 
 - **Swear recovery, every link in the chain made fault-tolerant.** Four things could each silently
