@@ -213,6 +213,9 @@
   function recoveryWindows(tokens, opts) {
     const padMs = (opts && opts.padMs) || 150;
     const maxMs = (opts && opts.maxMs) || 6000;
+    // A window narrower than this gives the model too little context to recognise the word, so widen
+    // it symmetrically around the marker.
+    const minMs = (opts && opts.minMs) || 1200;
     const windows = [];
     let i = 0;
     while (i < tokens.length) {
@@ -223,8 +226,13 @@
       const before = firstMarker > 0 ? tokens[firstMarker - 1] : null;
       let after = lastMarker + 1 < tokens.length ? tokens[lastMarker + 1] : null;
 
-      const startMs = Math.max(0, (before ? before.end : tokens[firstMarker].start) - padMs);
+      let startMs = Math.max(0, (before ? before.end : tokens[firstMarker].start) - padMs);
       let endMs = (after ? after.start : tokens[lastMarker].end) + padMs;
+      if (endMs - startMs < minMs) {
+        const mid = (startMs + endMs) / 2;
+        startMs = Math.max(0, mid - minMs / 2);
+        endMs = mid + minMs / 2;
+      }
       let capped = false;
       if (endMs - startMs > maxMs) {
         endMs = startMs + maxMs;

@@ -36,6 +36,11 @@
   };
 
   const $ = function (id) { return document.getElementById(id); };
+  // the version chip is the fastest way to tell whether a reload actually took
+  try {
+    const chipNow = document.getElementById('verChip');
+    if (chipNow) chipNow.textContent = 'v' + chrome.runtime.getManifest().version;
+  } catch (e) { /* the rest of the panel still works */ }
 
   /* --------------------------------------------------------------- style plumbing */
 
@@ -142,6 +147,8 @@
     $('outlineColor').value = toHex(s.outlineColor);
     $('accentColor').value = toHex(s.accentColor);
     $('uppercase').checked = !!s.uppercase;
+    const chip = $('verChip');
+    if (chip) chip.textContent = 'v' + chrome.runtime.getManifest().version;
     $('hideUpcoming').checked = !!s.hideUpcoming;
     $('recoverSwears').checked = s.recoverSwears !== false;
     $('recoverRow').hidden = !s.localCaptions;

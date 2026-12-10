@@ -592,10 +592,19 @@ setTimeout(() => {
     ];
     const w = H.recoveryWindows(aligned, { padMs: 100 });
     eq(w.length, 1);
-    eq(w[0].start, 1100);   // 1200 - 100
-    eq(w[0].end, 1550);     // 1450 + 100
+    // the window covers both anchors and is widened to the minimum the model needs for context
+    ok(w[0].start <= 1100, 'covers the word before');
+    ok(w[0].end >= 1550, 'covers the word after');
+    ok(w[0].end - w[0].start >= 1200, 'wide enough to be recognised');
     eq(w[0].before, 'that');
     eq(w[0].after, 'awful');
+
+    const tight = H.recoveryWindows([
+      { text: 'so', start: 1000, end: 1100, marker: false },
+      { text: '[_]', start: 1120, end: 1180, marker: true },
+      { text: 'then', start: 1200, end: 1300, marker: false }
+    ], { padMs: 20 });
+    ok(tight[0].end - tight[0].start >= 1200, 'a tight pair of anchors is still widened');
   });
 
   check('consecutive markers become one window', () => {

@@ -795,6 +795,11 @@
       d.wpNsfw = String((LOCAL.hybridTokens || []).filter(function (t) { return t.nsfw; }).length);
       d.wpHybrid = HYBRID.note || '';
       try {
+        const vids = Array.prototype.slice.call(document.querySelectorAll('video'));
+        d.wpVT = String(state.video ? Math.round(state.video.currentTime * 10) / 10 : -1) + '/' +
+          vids.map(function (v) { return Math.round(v.currentTime * 10) / 10 + (v.paused ? 'p' : '') + (v.duration ? 'd' : '0'); }).join(',');
+      } catch (e) { /* ignore */ }
+      try {
         const marks = (LOCAL.hybridCues || []).filter(function (q) {
           return (q.words || []).some(function (w) { return /^\s*\[_+\]\s*$/.test(w.text || '') || (w.text || '').indexOf('_') >= 0 && (w.text || '').indexOf('[') === 0; });
         });
@@ -820,8 +825,44 @@
   }
 
   /** How far the recorder has actually captured, in media time: only that audio can be re-listened to. */
+  /**
+   * How far through the video we are, in media time.
+   *
+   * Reads every <video> on the page rather than one remembered element: YouTube can leave an idle node
+   * behind, and filtering on duration or paused state can exclude the one that is actually playing. The
+   * furthest position wins, which is also what the viewer hears.
+   */
+  function livePlayMs() {
+    let best = 0;
+    const vids = document.querySelectorAll('video');
+    for (let i = 0; i < vids.length; i++) {
+      const t = vids[i].currentTime;
+      if (t > best) best = t;
+    }
+    return Math.round(best * 1000);
+  }
+
+  /**
+   * The element actually playing.
+   *
+   * YouTube swaps its <video> node on navigation and sometimes leaves an idle/preload one behind, so a
+   * reference captured once can sit frozen at a few seconds while the page plays on. Everything that
+   * asks "where are we?" has to look at the live element, not a remembered one.
+   */
+  function syncVideo() {
+    const cands = Array.prototype.slice.call(document.querySelectorAll('video'))
+      .filter(function (v) { return v && v.duration > 0 && !v.ended; });
+    if (!cands.length) return state.video;
+    const playing = cands.filter(function (v) { return !v.paused; });
+    const pool = playing.length ? playing : cands;
+    const pick = pool.reduce(function (a, b) { return (b.currentTime > a.currentTime ? b : a); }, pool[0]);
+    if (pick && pick !== state.video) state.video = pick;
+    return state.video;
+  }
+
   function heardMsNewest() {
-    return Math.max(0, Math.round((state.video ? state.video.currentTime : 0) * 1000) - 200);
+    const v = syncVideo();
+    return Math.max(0, Math.round((v ? v.currentTime : 0) * 1000) - 200);
   }
 
   /** The YouTube caption track, fetched once per video: its text is the readable base transcript. */
@@ -876,7 +917,7 @@
       HYBRID.note = (HYBRID.note || '') + ' stale-pass';
     }
     if (!state.style) return;
-    if (!state.video) return;
+    if (!state.video && !livePlayMs()) return;
     if (HYBRID.lastRun && Date.now() - HYBRID.lastRun < 1500) return;
     HYBRID.lastRun = Date.now();
     HYBRID.busy = true;
@@ -905,21 +946,22 @@
       LOCAL.hybridKey = LOCAL.videoKey;
       renderHybrid();
       if (state.style.recoverSwears === false) return;
-      const wins = H.recoveryWindows(toks);
-      // the engine knows how far it has actually recorded; the playhead can be ahead of that after a
-      // seek, and asking for audio it has not captured simply fails
-      const engineStatus = await withTimeout(new Promise(function (resolve) {
+      const wins = H.recoveryWindows(toks, { padMs: 300, minMs: 1500, maxMs: 6000 });
+      const engineStatusValue = await withTimeout(new Promise(function (resolve) {
         chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status' }, function (x) {
           void chrome.runtime.lastError;
           resolve(x || null);
         });
       }), 1200, null);
-      if (!engineStatus || !engineStatus.ringSegments) {
-        // nothing recorded yet: the captions stay on screen and recovery waits for a later pass
-        HYBRID.note += ' no-buffer';
+      // What has been spoken is decided by the playhead; the engine's recorded position is a second
+      // opinion for when its blobs are ahead of the element. Whichever is further along wins.
+      const playMs = livePlayMs();
+      const heardMs = Math.round((engineStatusValue && engineStatusValue.heardMs) || 0);
+      const newest = Math.max(0, Math.max(playMs, heardMs) - 300);
+      if (newest < 1500) {
+        HYBRID.note += ' too-early';
         return;
       }
-      const newest = Math.max(0, Math.round(engineStatus.heardMs || 0) - 800);
       // Work backwards from the playhead: those are the markers the audio buffer certainly still holds.
       // A marker that fails keeps a retry count instead of being written off on its first attempt.
       const bufferMs = 150000;
@@ -945,8 +987,13 @@
         if (res && res.words && res.words.length) {
           HYBRID.heard[w.tokenIndex] = res.words;
         } else {
-          HYBRID.tries[w.tokenIndex] = (HYBRID.tries[w.tokenIndex] || 0) + 1;
-          HYBRID.lastWinError = ((res && (res.error || 'empty')) || 'no-reply') + ' @' + w.start + 'ms';
+          const why = (res && (res.error || 'empty')) || 'no-reply';
+          // running past the buffered audio is a timing accident, not a failed recovery: leave the try
+          // count alone so the next pass can ask again once the audio is there
+          if (why.indexOf('outside the audio buffer') === -1) {
+            HYBRID.tries[w.tokenIndex] = (HYBRID.tries[w.tokenIndex] || 0) + 1;
+          }
+          HYBRID.lastWinError = why + ' @' + w.start + 'ms';
         }
       }
       HYBRID.note = 'cues:' + cues.length + ' markers:' + wins.length + ' heard:' + Object.keys(HYBRID.heard).length +
@@ -1555,6 +1602,7 @@
       lastHref = location.href;
       sync('href');
     }
+    if (state.active) { syncVideo(); }
     if (state.active && LOCAL.on) hybridPass();
     if (shouldRun() && (!state.active || !state.timeline) && state.stage !== 'loading') {
       if (!state.video || !document.contains(state.video)) {

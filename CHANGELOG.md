@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.4
+
+- **The recovery never fired because the playhead was read from a remembered element.** It sat at 5.6 s
+  while the page played past 95 s, so no censored marker ever qualified as "spoken" and the loop had
+  nothing to ask for. The playhead is now the furthest position reported by any <video> on the page, and
+  the engine's own recorded position is used as a second opinion - whichever is further along wins.
+- **Windows were too narrow to recognise a word.** A marker between two closely spaced words produced a
+  few hundred milliseconds of audio; windows now widen to at least 1.5 s of context and take a larger
+  pad (300 ms).
+- **Running past the buffer is no longer counted as a failure.** It is a timing accident, so the marker
+  stays eligible for the next pass instead of being written off after three tries.
+- **The settings panel shows the version it is running** (`v1.6.4` beside the title), read from the
+  manifest, so a reload can be confirmed at a glance.
+
 ## 1.6.3
 
 - **YouTube's own captions are switched off while WordPunch is drawing them.** The stylesheet already
