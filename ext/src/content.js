@@ -757,7 +757,7 @@
     // timeslice gives fragments that only the first of which carries the container header, and
     // decodeAudioData rejects those ("Unable to decode audio data"); one recorder per segment is
     // always decodable.
-    LOCAL.segmentMs = 1500;
+    LOCAL.segmentMs = 2000;
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
 
     function sendBlob(blob, anchor) {
