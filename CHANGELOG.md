@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.2
+
+- **Lines shown is now exact.** A caption that wrapped became two rows while the setting said one, and
+  set to two it could reach three - the block was as tall as the text needed, not as tall as the
+  setting. Each cue is measured after layout and the type is scaled down (never below 55% of the
+  configured size) until it occupies a single row, so one line means one row on screen and the space
+  reserved above the text matches the setting.
+
 ## 1.6.1
 
 - **The hybrid pass could latch and never run again.** `hybridCues()` awaited `requestTracks()`, a

@@ -167,6 +167,27 @@
     return { line: line, els: els, chars: charSets };
   }
 
+  /**
+   * Keep one caption line to one visual row.
+   *
+   * The line is laid out with wrapping on, so a long cue silently becomes two rows and "Lines shown: 1"
+   * then shows two. Shrink the type until the row fits instead of letting it wrap: every word stays
+   * readable, one cue occupies one row, and the number of lines on screen means what it says.
+   */
+  function fitLineToRow(line) {
+    let size = parseFloat(getComputedStyle(line).fontSize) || 0;
+    if (!size) return;
+    const base = size;
+    for (let step = 0; step < 14; step++) {
+      const height = line.getBoundingClientRect().height;
+      const lh = parseFloat(getComputedStyle(line).lineHeight) || size * 1.2;
+      if (height <= lh * 1.25) return;                 // one row
+      if (size <= base * 0.55) return;                 // small enough already
+      size = Math.max(base * 0.55, size * 0.94);
+      line.style.fontSize = size + 'px';
+    }
+  }
+
   /** Paint the active cue plus, depending on the mode, earlier held lines or dimmed upcoming ones. */
   function renderCue(index) {
     const root = ensureOverlay();
@@ -183,13 +204,17 @@
     let activeEls = null;
     let activeLine = null;
     let activeChars = [];
+    const builtRows = [];
     for (const row of rows) {
       const built = buildLine(row.cue, row.active, anim);
       if (row.active) { activeEls = built.els; activeLine = built.line; activeChars = built.chars; }
+      builtRows.push(built.line);
       block.appendChild(built.line);
     }
 
     root.appendChild(block);
+    // the lines have to be laid out before they can be measured, so fit them now that they are in place
+    for (const line of builtRows) fitLineToRow(line);
     root.classList.add('wp-visible');
     state.block = block;
     state.line = activeLine;
