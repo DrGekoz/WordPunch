@@ -20,7 +20,8 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
   Built-in / Yours or search by name or font, and press **+** to save whatever you have built as your
   own named preset (delete one by hovering it).
 - **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none.
-- **Lines shown: 1–4** (default 1), and the count is exact: a cue that would wrap is shrunk to fit one row, so one line means one row on screen. With *Hide upcoming words* on, extra lines are a hold window — the active line sits at the bottom and earlier lines stay above it; nothing is printed before it is spoken.
+- **Lines shown: 1–4** (default 1), and the count is exact: a cue that will not fit one row is cut, and
+  the words that did not fit arrive as the next line straight after — the type stays the size you chose. With *Hide upcoming words* on, extra lines are a hold window — the active line sits at the bottom and earlier lines stay above it; nothing is printed before it is spoken.
 - **Separate switches** for videos and Shorts, plus `Alt+S` and a master switch.
 - **Auto-saved style** to `chrome.storage.local` and mirrored to `wordpunch-style.json` through a
   local server on `127.0.0.1:8799`, which also serves a live editor page.
@@ -28,9 +29,9 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
 Per-animation sync trim with a Resync button for perfect word timing.
 
 **Drop shadow** is its own control: a toggle plus offset X, offset Y, blur, opacity and colour, so the
-shadow is exactly what you set rather than a fixed blur riding on the outline. It follows the type it
-sits behind — a 900-weight face throws a heavier shadow than a 300 one, and the outline width pushes the
-shadow clear of the stroke and widens its blur so the stroke cannot swallow it. The font list is a
+shadow is exactly what you set rather than a fixed blur riding on the outline. It is a CSS `drop-shadow`
+filter, so it is cast from the glyphs as they are actually painted: a 900-weight face, and a stroke
+grown outward by the outline, both cast the shadow you see without any arithmetic guessing at it. The font list is a
 dropdown — open it when you want a face, collapse it and the rest of the panel is right there.
 
 Live hot-swap: edits apply to the playing video immediately, from the popup or the localhost editor.

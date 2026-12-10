@@ -119,6 +119,8 @@
     state.root.style.setProperty('--wp-anim', (s.animMs || 180) + 'ms');
     state.root.style.setProperty('--wp-accent', s.accentColor || '#FFD400');
     state.root.style.setProperty('--wp-fallback', 'Arial');
+    // a filter, so the shadow is cast from the glyphs as painted - weight and stroke included
+    state.root.style.setProperty('--wp-drop', C.dropShadowFilter(s));
   }
 
   function clearCue() {
@@ -175,6 +177,10 @@
    * readable, one cue occupies one row, and the number of lines on screen means what it says.
    */
   function fitLineToRow(line) {
+    // Only a single word that is wider than the row is shrunk - the one case cutting cannot help.
+    // Multi-word lines are cut into a following line by splitCuesToRows() instead.
+    const words = (line.textContent || '').trim().split(/\s+/);
+    if (words.length > 1) return;
     let size = parseFloat(getComputedStyle(line).fontSize) || 0;
     if (!size) return;
     const base = size;
@@ -213,7 +219,7 @@
     }
 
     root.appendChild(block);
-    // the lines have to be laid out before they can be measured, so fit them now that they are in place
+    // last resort: a lone word wider than the row still has to fit
     for (const line of builtRows) fitLineToRow(line);
     root.classList.add('wp-visible');
     state.block = block;
@@ -1319,11 +1325,77 @@
   }
 
   /** Rebuild the drawn cues from the raw ones using the current text settings. */
+  /**
+   * Width measuring, for cutting a line rather than squashing it.
+   *
+   * The probe is a real .wp-line with the live inline style, laid out off-screen with no wrapping, so
+   * what it measures is exactly what the overlay will paint - font, weight, letter-spacing, uppercase.
+   */
+  function rowProbe() {
+    if (!state.root) return null;
+    let p = state._probe;
+    const css = cssFor(state.style) +
+      ';position:absolute;left:-99999px;top:0;visibility:hidden;white-space:nowrap;max-width:none;width:auto';
+    if (!p || !document.contains(p)) {
+      p = document.createElement('div');
+      p.className = 'wp-line';
+      p.setAttribute('aria-hidden', 'true');
+      state.root.appendChild(p);
+      state._probe = p;
+    }
+    p.style.cssText = css;
+    return p;
+  }
+
+  function measureTextWidth(text) {
+    const p = rowProbe();
+    if (!p) return 0;
+    p.textContent = text;
+    return p.getBoundingClientRect().width;
+  }
+
+  /** The width a line may occupy before it has to be cut. */
+  function rowLimit() {
+    if (!state.root) return 0;
+    const st = state.style;
+    const boxed = st.backgroundColor && st.backgroundColor !== 'transparent';
+    const pad = boxed ? (st.padding || 6) * 3.2 : 2;
+    return Math.max(60, state.root.clientWidth - pad);
+  }
+
+  /**
+   * Cut cues that are too wide into a second line that follows on afterwards.
+   *
+   * A long cue used to be shrunk to fit, which looked nothing like the size you asked for. Now the
+   * words that do not fit become the next line, carrying their own caption times, so the extra words
+   * appear straight after - never stacked underneath the line you are reading.
+   */
+  function measureCached(text) {
+    const st = state.style;
+    const sig = (st.fontFamily || '') + '|' + st.fontSize + '|' + st.fontWeight + '|' + (st.letterSpacing || 0) +
+      '|' + (st.uppercase ? 1 : 0) + '|' + (state.root ? state.root.clientWidth : 0);
+    if (!state._measure || state._measure.sig !== sig) state._measure = { sig: sig, map: new Map() };
+    const hit = state._measure.map.get(text);
+    if (hit != null) return hit;
+    const width = measureTextWidth(text);
+    state._measure.map.set(text, width);
+    return width;
+  }
+
+  /** Cut over-long cues into a following line rather than shrinking the type to fit. */
+  function splitCuesToRows(cues) {
+    const limit = rowLimit();
+    if (!limit || !cues || !cues.length) return cues;
+    return C.splitCuesToWidth(cues, measureCached, limit);
+  }
+
   function applyTextOptions() {
     let cues = C.applyTextOptions(state.rawCues || [], !!state.style.showSoundTags);
     // YouTube already breaks its captions into lines. Splitting those again at capitals leaves the
     // first word stranded on its own line and pushes the rest onto the next one.
     if (state.style.breakOnCapital && !state.captionLines) cues = C.splitCuesAtCapitals(cues);
+    // cut over-long cues into a following line instead of shrinking the type
+    if (state.root) cues = splitCuesToRows(cues);
     state.cues = cues;
     state.timeline = cues.length ? new C.Timeline(cues) : null;
     state.wordLevel = C.Timeline.wordLevel(cues);

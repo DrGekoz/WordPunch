@@ -775,65 +775,49 @@ setTimeout(() => {
   }
 }, 50);
 
-check('cssFor emits the user shadow, scaled for a 900-weight face', () => {
+check('the drop shadow is a filter built from the painted glyphs', () => {
+  eq(C.dropShadowFilter({ shadowOn: true, shadowX: -3, shadowY: 7, shadowBlur: 12, shadowOpacity: 40,
+    shadowColor: '#102030' }), 'drop-shadow(-3px 7px 12px rgba(16,32,48,0.4))', 'offsets and opacity as set');
+});
+
+check('a light face and a heavy stroked face give the same filter', () => {
+  // drop-shadow is cast from the glyphs as painted, so weight and stroke are handled by the browser -
+  // the same numbers produce the same filter, and the rendering differs on its own
+  const base = { shadowOn: true, shadowX: 4, shadowY: 4, shadowBlur: 8, shadowOpacity: 50, shadowColor: '#000000' };
+  const light = C.dropShadowFilter(Object.assign({}, base, { fontWeight: 300, outlineWidth: 0 }));
+  const heavy = C.dropShadowFilter(Object.assign({}, base, { fontWeight: 900, outlineWidth: 5 }));
+  eq(heavy, light, 'no arithmetic guessing at weight or stroke');
+});
+
+check('a shadow that is off casts nothing but stays a combinable filter', () => {
+  const off = C.dropShadowFilter({ shadowOn: false, shadowX: 5, shadowY: 5, shadowBlur: 5, shadowOpacity: 90 });
+  ok(/^drop-shadow\(/.test(off), 'still a filter, so saturate() can follow it');
+  ok(off.indexOf('rgba(0,0,0,0)') !== -1, 'fully transparent');
+});
+
+check('cssFor keeps the drop shadow out of the text-shadow stack', () => {
   const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 900, outlineWidth: 0,
-    shadowOn: true, shadowX: -3, shadowY: 7, shadowBlur: 12, shadowOpacity: 40, shadowColor: '#102030' });
-  // weight 900 scales offsets and blur by 1.2; no stroke, so nothing is pushed
-  eq(shadowOf(css), '-3.6px 8.4px 14.4px rgba(16,32,48,0.4)', 'shadow follows the weight');
+    shadowOn: true, shadowX: 9, shadowY: 9, shadowBlur: 9, shadowOpacity: 99, shadowColor: '#FF0000' });
+  ok(css.indexOf('9px 9px 9px') === -1, 'the filter carries it');
+  ok(css.indexOf('0 4px 14px') === -1, 'and no soft shadow is stacked underneath');
 });
 
-function shadowOf(css) {
-  // the drop shadow is the last layer, but its rgba() has commas of its own, so split on the top level only
-  const m = css.match(/text-shadow:([^;]+)/);
-  if (!m) return '';
-  const body = m[1];
-  let depth = 0;
-  let cut = 0;
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i];
-    if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    else if (ch === ',' && depth === 0) cut = i + 1;
-  }
-  return body.slice(cut).trim();
-}
-
-check('a heavier weight throws a bigger shadow than a light one', () => {
-  const base = { fontSize: 52, fontFamily: 'Montserrat', outlineWidth: 0, shadowOn: true,
-    shadowX: 4, shadowY: 4, shadowBlur: 8, shadowOpacity: 50, shadowColor: '#000000' };
-  const light = shadowOf(C.cssFor(Object.assign({}, base, { fontWeight: 300 })));
-  const heavy = shadowOf(C.cssFor(Object.assign({}, base, { fontWeight: 900 })));
-  eq(heavy, '4.8px 4.8px 9.6px rgba(0,0,0,0.5)', 'heavy scales the offsets and the blur');
-  eq(light, '3.4px 3.4px 6.8px rgba(0,0,0,0.5)', 'light sits at the base 400 factor');
-  ok(parseFloat(heavy) > parseFloat(light), 'heavier is larger');
-});
-
-check('a stroked word pushes the shadow clear of the stroke', () => {
-  const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 400, outlineWidth: 4,
-    outlineColor: '#000000', shadowOn: true, shadowX: 0, shadowY: 6, shadowBlur: 6, shadowOpacity: 50,
-    shadowColor: '#000000' });
-  // weight 400 -> factor .85; stroke 4 -> push 2.4px down, blur 6*.85+4 = 9.1
-  eq(shadowOf(css), '0px 7.5px 9.1px rgba(0,0,0,0.5)', 'pushed down by the stroke, blur widened past it');
-});
-
-check('a shadow with no horizontal offset stays centred horizontally', () => {
-  const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 400, outlineWidth: 4,
-    outlineColor: '#000000', shadowOn: true, shadowX: 0, shadowY: 2, shadowBlur: 2, shadowOpacity: 50,
-    shadowColor: '#000000' });
-  eq(shadowOf(css), '0px 4.1px 5.7px rgba(0,0,0,0.5)', 'x stays at 0 even with a stroke');
-});
-
-check('cssFor leaves the soft shadow alone while the drop shadow is off', () => {
+check('the soft shadow is untouched while the drop shadow is off', () => {
   const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 900, outlineWidth: 0,
     shadowOn: false, shadowX: 9, shadowY: 9, shadowBlur: 9, shadowOpacity: 99 });
   ok(css.indexOf('9px 9px 9px') === -1, 'the user offsets are not used');
   ok(css.indexOf('0 4px 14px') !== -1, 'the default soft shadow is');
 });
 
-check('a malformed shadow colour falls back to black instead of breaking the css', () => {
-  const css = C.cssFor({ fontSize: 52, fontFamily: 'Montserrat', fontWeight: 900, outlineWidth: 0,
-    shadowOn: true, shadowX: 1, shadowY: 2, shadowBlur: 3, shadowOpacity: 50, shadowColor: 'not-a-colour' });
-  ok(css.indexOf('rgba(0,0,0,0.5)') !== -1, 'black is used');
+check('a malformed shadow colour falls back to black instead of breaking the filter', () => {
+  eq(C.dropShadowFilter({ shadowOn: true, shadowX: 1, shadowY: 2, shadowBlur: 3, shadowOpacity: 50,
+    shadowColor: 'not-a-colour' }), 'drop-shadow(1px 2px 3px rgba(0,0,0,0.5))', 'black is used');
+});
+
+check('the stylesheet applies the filter per line and keeps idle dimming', () => {
+  const css = C.overlayCss('.x').join('');
+  ok(css.indexOf('--wp-drop,drop-shadow') !== -1, 'a no-op default so it can combine with saturate()');
+  ok(css.indexOf('saturate(.75)') !== -1, 'idle lines still dim');
 });
 
 /* ---------------------------------------------------------------- presets */
@@ -870,4 +854,50 @@ check('a preset that sets a background also sets padding and radius', () => {
     ok(p.padding > 0, k + ' needs padding');
     ok(p.borderRadius >= 0, k + ' needs a radius');
   }
+});
+
+/* -------------------------------------------------- cutting a line, not shrinking it */
+
+check('an over-long cue is cut into a following line, keeping the caption times', () => {
+  const cue = { start: 0, end: 3000, text: 'one two three four five six', words: [
+    { t: 'one', start: 0, end: 500 }, { t: 'two', start: 500, end: 1000 },
+    { t: 'three', start: 1000, end: 1500 }, { t: 'four', start: 1500, end: 2000 },
+    { t: 'five', start: 2000, end: 2500 }, { t: 'six', start: 2500, end: 3000 }
+  ] };
+  // "one two three" fits in 200px, "four" does not
+  const measure = function (text) { return text.split(' ').length * 70; };
+  const rows = C.splitCuesToWidth([cue], measure, 200);
+  eq(rows.length, 3, 'three rows of two words each');
+  eq(rows[0].text, 'one two', 'first row keeps what fits');
+  eq(rows[0].start, 0);
+  eq(rows[0].end, 1000, 'first row ends where its last word ends');
+  eq(rows[1].text, 'three four', 'the rest follows on as its own line');
+  eq(rows[1].start, 1000, 'the following line starts at its own word');
+  eq(rows[2].text, 'five six', 'and continues');
+  eq(rows[2].end, 3000, 'the last row ends at the original end');
+});
+
+check('a cue that already fits is left exactly as it was', () => {
+  const cue = { start: 0, end: 1000, text: 'short line', words: [
+    { t: 'short', start: 0, end: 500 }, { t: 'line', start: 500, end: 1000 } ] };
+  const rows = C.splitCuesToWidth([cue], function () { return 50; }, 500);
+  eq(rows.length, 1);
+  eq(rows[0], cue, 'the same object, untouched');
+});
+
+check('cut rows keep every word, in order, with no duplicates', () => {
+  const words = [];
+  for (let i = 0; i < 12; i++) words.push({ t: 'w' + i, start: i * 100, end: i * 100 + 100 });
+  const cue = { start: 0, end: 1200, text: words.map(w => w.t).join(' '), words: words };
+  const rows = C.splitCuesToWidth([cue], function (text) { return text.split(' ').length * 60; }, 180);
+  const flat = rows.reduce(function (acc, r) { return acc.concat(r.words.map(w => w.t)); }, []);
+  eq(flat.length, 12, 'all words survive');
+  eq(flat.join(','), words.map(w => w.t).join(','), 'in the original order');
+});
+
+check('a single word wider than the row is left alone so it can be shrunk instead', () => {
+  const cue = { start: 0, end: 300, text: 'supercalifragilistic', words: [
+    { t: 'supercalifragilistic', start: 0, end: 300 } ] };
+  const rows = C.splitCuesToWidth([cue], function () { return 9000; }, 200);
+  eq(rows.length, 1, 'nothing to cut');
 });

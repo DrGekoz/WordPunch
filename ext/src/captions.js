@@ -509,25 +509,16 @@
     const shadowCol = 'rgba(0,0,0,' + (style.shadowIntensity == null ? 0.55 : style.shadowIntensity) + ')';
     // The user's own drop shadow: offsets, blur and opacity are all theirs, and it replaces the soft
     // outline shadow rather than stacking with it.
+    // The drop shadow is a filter, not a text-shadow: drop-shadow is built from the glyphs as they are
+    // actually painted - the real weight, plus the stroke grown outward by --webkit-text-stroke and the
+    // outline copies - so it tracks a 900-weight face and a 5px stroke automatically and cannot end up
+    // hidden underneath the letterforms it belongs to.
     let dropShadow = '';
     if (style.shadowOn) {
       const rgb = hexToRgb(style.shadowColor || '#000000');
       const alpha = Math.max(0, Math.min(100, Number(style.shadowOpacity == null ? 55 : style.shadowOpacity))) / 100;
-      // The shadow has to belong to the letterforms it sits behind. A 900-weight face is physically
-      // thicker than a 300 one, so it throws a heavier shadow; and a stroked word grows outward by the
-      // outline width, which will swallow a shadow that is smaller than that. Both are honoured here:
-      // weight scales the offsets and blur, and the stroke widens the blur and pushes the shadow clear.
-      const weight = Math.max(100, Math.min(900, Number(style.fontWeight) || 400));
-      const wf = 0.85 + (Math.min(900, Math.max(400, weight)) - 400) / 500 * 0.35;   // 400 -> .85, 900 -> 1.2
-      const sx = Number(style.shadowX) || 0;
-      const sy = Number(style.shadowY) || 0;
-      const blurIn = Math.max(0, Number(style.shadowBlur) || 0);
-      const push = w * 0.6;                       // clear the stroke, in the shadow's own direction
-      const x = sx === 0 ? 0 : sx * wf + (sx > 0 ? push : -push);
-      const y = sy === 0 ? 0 : sy * wf + (sy > 0 ? push : -push);
-      const blur = blurIn * wf + w;               // blur must exceed the stroke or it never shows past it
-      const px = function (n) { return (Math.round(n * 10) / 10) + 'px'; };
-      dropShadow = px(x) + ' ' + px(y) + ' ' + px(blur) + ' rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')';
+      dropShadow = 'drop-shadow(' + (Number(style.shadowX) || 0) + 'px ' + (Number(style.shadowY) || 0) + 'px ' +
+        Math.max(0, Number(style.shadowBlur) || 0) + 'px rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + '))';
     }
     const parts = [];
     if (w > 0) {
@@ -540,8 +531,9 @@
       }
       parts.push('0 0 ' + (w + 2) + 'px ' + style.outlineColor);
     }
-    if (dropShadow) parts.push(dropShadow);          // the user's own shadow, exactly as configured
-    else parts.push('0 4px 14px ' + shadowCol);
+    // With a drop shadow on, the soft shadow is not drawn at all: the filter sits behind the glyphs and
+    // adding a second blurred copy underneath only muddies the edge.
+    if (!dropShadow) parts.push('0 4px 14px ' + shadowCol);
     const bg = style.backgroundColor && style.backgroundColor !== 'transparent'
       ? 'background:' + style.backgroundColor + ';padding:' + (style.padding || 6) + 'px ' + ((style.padding || 6) * 1.6) + 'px;border-radius:' + (style.borderRadius || 4) + 'px;'
       : '';
@@ -559,19 +551,76 @@
   }
 
   /**
+   * Cut cues that are wider than the row into following lines.
+   *
+   * `measure(text)` returns the painted width of a candidate row and `limit` is the width available.
+   * Words that do not fit start a new cue that begins at that word's own caption time, so the overflow
+   * appears straight after the line instead of stacking under it, and no type is shrunk to make it fit.
+   */
+  function splitCuesToWidth(cues, measure, limit) {
+    if (!cues || !cues.length || !limit || typeof measure !== 'function') return cues || [];
+    const out = [];
+    for (let i = 0; i < cues.length; i++) {
+      const cue = cues[i];
+      const words = cue && cue.words;
+      if (!words || words.length < 2) { out.push(cue); continue; }
+      let row = [];
+      let text = '';
+      for (let w = 0; w < words.length; w++) {
+        const word = words[w];
+        const next = text ? text + ' ' + word.t : word.t;
+        if (row.length && measure(next) > limit) {
+          out.push(rowOf(cue, row, text));
+          row = [word];
+          text = word.t;
+        } else {
+          row.push(word);
+          text = next;
+        }
+      }
+      if (row.length) out.push(rowOf(cue, row, text));
+    }
+    return out.length ? out : cues;
+  }
+
+  /** One row of a split cue: the original shape, with its own start, end, text and words. */
+  function rowOf(source, words, text) {
+    const row = Object.assign({}, source);
+    row.text = text;
+    row.words = words;
+    row.start = words[0].start;
+    row.end = words[words.length - 1].end;
+    return row;
+  }
+
+  /**
    * The overlay stylesheet, shared by the page and the popup preview so the miniature is the real
    * thing rather than a lookalike. `prefix` is the root selector.
    */
+
+  /**
+   * The drop shadow as a CSS filter value.
+   *
+   * A zero-alpha shadow is used for "off" rather than `none`, because it has to survive being combined
+   * with the idle line's `saturate()` in a single filter declaration.
+   */
+  function dropShadowFilter(style) {
+    if (!style || !style.shadowOn) return 'drop-shadow(0 0 0 rgba(0,0,0,0))';
+    const rgb = hexToRgb(style.shadowColor || '#000000');
+    const alpha = Math.max(0, Math.min(100, Number(style.shadowOpacity == null ? 55 : style.shadowOpacity))) / 100;
+    return 'drop-shadow(' + (Number(style.shadowX) || 0) + 'px ' + (Number(style.shadowY) || 0) + 'px ' +
+      Math.max(0, Number(style.shadowBlur) || 0) + 'px rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + '))';
+  }
   function overlayCss(prefix) {
     const p = prefix;
     return [
       p + '{--wp-fallback:Arial;position:absolute;left:50%;transform:translateX(-50%);width:84%;max-width:1500px;text-align:center;pointer-events:none;z-index:60;opacity:0;transition:opacity 140ms linear;-webkit-font-smoothing:antialiased}',
       p + '.wp-visible{opacity:1}',
       p + ' .wp-block{display:inline-block;max-width:100%}',
-      p + ' .wp-line{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:break-word;margin:0.08em 0}',
+      p + ' .wp-line{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:break-word;margin:0.08em 0;filter:var(--wp-drop,drop-shadow(0 0 0 rgba(0,0,0,0)))}',
       '#wordpunch-chip{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:5px 11px;border-radius:999px;background:rgba(0,0,0,.72);color:#ffd77a;font:600 12px/1.3 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none;white-space:nowrap}',
       '#wordpunch-chip[hidden]{display:none}',
-      p + ' .wp-line.wp-idle{opacity:calc(0.55 * var(--wp-idle, 1));filter:saturate(.75)}',
+      p + ' .wp-line.wp-idle{opacity:calc(0.55 * var(--wp-idle, 1));filter:var(--wp-drop,drop-shadow(0 0 0 rgba(0,0,0,0))) saturate(.75)}',
       p + ' .wp-w{display:inline-block;transition:color var(--wp-anim) ease,transform var(--wp-anim) cubic-bezier(.2,.8,.2,1),opacity var(--wp-anim) linear,text-shadow var(--wp-anim) ease;transform-origin:50% 80%}',
       p + ' .wp-tag{font-style:italic;opacity:.82;letter-spacing:.2px}',
       p + ' .wp-mode-karaoke .wp-w{transition-duration:80ms}',
@@ -699,6 +748,8 @@
   }
 
   globalThis.WordPunchCaptions = {
+    splitCuesToWidth: splitCuesToWidth,
+    dropShadowFilter: dropShadowFilter,
     tidy: tidy,
     wordsFromJson3: wordsFromJson3,
     expandPhrases: expandPhrases,

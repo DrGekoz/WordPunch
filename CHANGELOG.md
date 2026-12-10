@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.4
+
+- **A long line is cut, not squashed.** The overflow words become the next line, which begins at their
+  own caption time and follows on afterwards instead of stacking underneath. The type stays the size you
+  set; only a single word wider than the whole row is still shrunk, because nothing else can be done
+  with it. Measured against the live overlay width with the real font, and cached per style.
+- **The drop shadow is a filter now**, not a text-shadow layer: `drop-shadow()` is built from the glyphs
+  as they are painted, so font weight and the outline stroke are accounted for by the browser instead of
+  being approximated with a scaling factor and a stroke nudge. It is applied per line and combined with
+  the idle `saturate()` so dimmed lines keep their shadow.
+
 ## 1.7.3
 
 - **Captions genuinely start on a page load now.** `no-video` was in the terminal-stage list, and on a

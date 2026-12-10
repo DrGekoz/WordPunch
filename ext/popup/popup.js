@@ -638,6 +638,7 @@
     root.style.width = (boxW - 4) + 'px';
     root.style.setProperty('--wp-accent', st.accentColor || '#FFD400');
     root.style.setProperty('--wp-anim', (st.animMs || 180) + 'ms');
+    root.style.setProperty('--wp-drop', C.dropShadowFilter(st));
     root.appendChild(buildBlock());
     block.appendChild(root);
 
