@@ -764,7 +764,15 @@
 
   /* ------------------------------------------------ censored-word recovery (hybrid) */
 
-  const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, lastRun: 0, note: '', lastWinError: '' };
+  const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, busySince: 0, lastRun: 0, note: '', lastWinError: '' };
+
+  /** Resolve with a fallback if the promise has not settled in time. A missing bridge reply must not latch. */
+  function withTimeout(promise, ms, fallback) {
+    return Promise.race([
+      Promise.resolve(promise).catch(function () { return fallback; }),
+      new Promise(function (resolve) { setTimeout(function () { resolve(fallback); }, ms); })
+    ]);
+  }
 
   /** How far the recorder has actually captured, in media time: only that audio can be re-listened to. */
   function heardMsNewest() {
@@ -775,26 +783,25 @@
   async function hybridCues() {
     if (HYBRID.cues && HYBRID.forKey === LOCAL.videoKey) return HYBRID.cues;
     // the page bridge answers with the player payload, whose caption list is on .tracks
-    const info = await requestTracks();
+    const info = await withTimeout(requestTracks(), 1500, null);
     let tracks = (info && Array.isArray(info.tracks)) ? info.tracks : (Array.isArray(info) ? info : null);
     HYBRID.note = 'bridge:' + (tracks ? tracks.length : 'null');
     if (!tracks || !tracks.length) {
-      tracks = await tracksFromPageHtml();
+      tracks = await withTimeout(tracksFromPageHtml(), 2500, null);
       HYBRID.note += ' html:' + (tracks ? tracks.length : 'null');
     }
     const track = pickTrack(tracks, 'asr') || pickTrack(tracks, 'first');
     if (!track) { HYBRID.note += ' no-track'; return null; }
     let cues = null;
-    try { cues = await fetchTrackCues(track); } catch (e) {
-      HYBRID.note += ' fetch-err:' + String((e && e.message) || e).slice(0, 30);
-    }
+    cues = await withTimeout(fetchTrackCues(track), 3000, null);
+    if (!cues || !cues.length) HYBRID.note += ' fetch-nil';
     if (!cues || !cues.length) {
       // YouTube refuses the direct timedtext request without a proof-of-origin token the player gets
       // itself, so use the response the player fetched (the bridge captures it).
-      let body = await requestTimedtext();
+      let body = await withTimeout(requestTimedtext(), 2500, null);
       if (!body) {
-        await nudgeNativeCaptions();
-        body = await requestTimedtext();
+        await withTimeout(nudgeNativeCaptions(), 2500, false);
+        body = await withTimeout(requestTimedtext(), 2500, null);
       }
       if (body) {
         cues = body.trim()[0] === '{' ? C.buildFromJson3(JSON.parse(body)) : C.parseSrv3(body);
@@ -816,29 +823,54 @@
    */
   async function hybridPass() {
     if (H == null) { HYBRID.note = 'no-module'; return; }
-    if (HYBRID.busy) return;
-    if (!state.style || state.style.recoverSwears === false) return;
+    // a pass that never finished (a bridge reply that never came back) must not block every later
+    // pass: age it out instead of trusting the flag forever
+    if (HYBRID.busy) {
+      if (Date.now() - HYBRID.busySince < 8000) return;
+      HYBRID.busy = false;
+      HYBRID.note = (HYBRID.note || '') + ' stale-pass';
+    }
+    if (!state.style) return;
     if (!state.video) return;
-    if (Date.now() - HYBRID.lastRun < 2500) return;
+    if (HYBRID.lastRun && Date.now() - HYBRID.lastRun < 1500) return;
     HYBRID.lastRun = Date.now();
     HYBRID.busy = true;
+    HYBRID.busySince = Date.now();
     try {
       const cues = await hybridCues();
-      if (!cues) { HYBRID.note = 'no-cues (' + HYBRID.note + ')'; return; }
+      if (!cues) {
+        // No captions: hand the display back to the model transcript. The hybrid cues must go too,
+        // otherwise captionsDriving() keeps the engine in buffer-only mode and nothing is transcribed.
+        state.captionLines = false;
+        LOCAL.hybridCues = null;
+        LOCAL.hybridKey = '';
+        LOCAL.hybridSig = '';
+        HYBRID.note = 'no-cues (' + HYBRID.note + ')';
+        rebuildFromLocalWords();
+        return;
+      }
+      // the caption timing goes on screen before any recovery work, so a slow or failed window
+      // request can never stop the transcript from appearing
       HYBRID.note = 'cues:' + cues.length;
       // YouTube's own word times are the clock: the local model only fills in censored words, so the
       // displayed timing is exactly the caption timing and cannot drift with what the model heard.
       const toks = H.tokensFromCues(cues);
+      const merged0 = H.applyRecovered(toks, H.recoveryWindows(toks), HYBRID.heard);
+      LOCAL.hybridCues = H.toCuesByLine(merged0);
+      LOCAL.hybridKey = LOCAL.videoKey;
+      renderHybrid();
+      if (state.style.recoverSwears === false) return;
       const wins = H.recoveryWindows(toks);
       // the engine knows how far it has actually recorded; the playhead can be ahead of that after a
       // seek, and asking for audio it has not captured simply fails
-      const engineStatus = await new Promise(function (resolve) {
+      const engineStatus = await withTimeout(new Promise(function (resolve) {
         chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status' }, function (x) {
           void chrome.runtime.lastError;
           resolve(x || null);
         });
-      });
+      }), 1200, null);
       if (!engineStatus || !engineStatus.ringSegments) {
+        // nothing recorded yet: the captions stay on screen and recovery waits for a later pass
         HYBRID.note += ' no-buffer';
         return;
       }

@@ -148,6 +148,14 @@ async function decodeChunk(b64) {
 }
 
 
+// One ONNX session, two possible callers (live segments and recovery windows). Run them one at a time.
+let engineQueue = Promise.resolve();
+function runExclusive(task) {
+  const run = engineQueue.then(task, task);
+  engineQueue = run.then(function () {}, function () {});
+  return run;
+}
+
 /** Remember a segment's audio so an arbitrary window can be re-transcribed later. */
 function rememberAudio(startMs, pcm) {
   if (!pcm || !pcm.length) return;
@@ -248,9 +256,17 @@ async function handleWindow(msg) {
     }
   }
   const slice = sliceAudio(startMs, endMs);
-  if (!slice) throw new Error('window ' + startMs + '-' + endMs + ' is outside the audio buffer');
-  if (!parakeetModel) throw new Error('engine not loaded');
-  const res = await parakeetModel.transcribe(slice.pcm, SAMPLE_RATE, { returnTimestamps: true });
+  if (!slice) throw new Error('window ' + Math.round(msg.startMs || 0) + '-' + Math.round(msg.endMs || 0) +
+    ' is outside the audio buffer');
+  // the model may still be loading when the first recovery request arrives
+  if (!parakeetModel) {
+    try { await loadParakeet(); } catch (e) { /* fall through to whatever else is loaded */ }
+  }
+  const engine = parakeetModel || moonshinePipe;
+  if (!engine) throw new Error('engine not loaded');
+  const res = await runExclusive(function () {
+    return engine.transcribe(slice.pcm, SAMPLE_RATE, { returnTimestamps: true });
+  });
   const words = normWords((res && res.words) || [], startMs, slice.coveredMs || (endMs - startMs), endMs - startMs);
   return {
     startMs: startMs,
@@ -297,7 +313,9 @@ async function handleBlob(msg) {
     if (!got || !got.length) {
       rememberAudio(startMediaMs, pcm);
       if (!msg.bufferOnly) {
-        const res = await parakeetModel.transcribe(pcm, SAMPLE_RATE, { returnTimestamps: true });
+        const res = await runExclusive(function () {
+          return parakeetModel.transcribe(pcm, SAMPLE_RATE, { returnTimestamps: true });
+        });
         got = normWords(res && res.words, startMediaMs, spanMediaMs, wallMs);
         if (!got.length && res && res.utterance_text) {
           got = [{ text: String(res.utterance_text).trim(), start: startMediaMs, end: startMediaMs + spanMediaMs }];
@@ -407,7 +425,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
     heardMs = 0;
     streamSeen = 0;
     streamMediaStart = null;
-    ring.length = 0;
+    // keep `ring`: its entries carry absolute media times, so entries from before a seek are still
+    // correctly placed and the recovery window can still be answered.
     respond({ ok: true });
     return true;
   }
