@@ -290,7 +290,10 @@
         const nxt = state.charSets[i] || [];
         for (const c of nxt) c.classList.remove('wp-on');
       }
-      state.wordEls.forEach(function (el, i) { el.classList.toggle('wp-typing', i === idx); });
+      state.wordEls.forEach(function (el, i) {
+        if (i === idx) { if (!el.classList.contains('wp-typing')) el.classList.add('wp-typing'); }
+        else if (el.classList.contains('wp-typing')) el.classList.remove('wp-typing');
+      });
       return;
     }
 
@@ -873,6 +876,20 @@
       d.wpCueStart = cues.length ? String(cues[cues.length - 1].start) : '';
       d.wpRate = String((state.video && state.video.playbackRate) || 1);
       d.wpSkipped = String(LOCAL.skipped || 0);
+      // everything about censored-word recovery in one attribute, so the panel (or anyone reading the
+      // page) can say exactly which link is failing instead of guessing
+      d.wpRecovery = JSON.stringify({
+        note: String(HYBRID.note || '').slice(0, 180),
+        heard: Object.keys(HYBRID.heard || {}).length,
+        ok: HYBRID.okCount || 0,
+        lastErr: HYBRID.lastWinError || '',
+        audio: LOCAL.on ? 'on' : 'off',
+        bufferOnly: (function () { try { return captionsDriving(); } catch (e) { return 'err'; } })(),
+        prefetch: LOCAL.prefetchFor === LOCAL.videoKey ? 'on' : 'off',
+        markers: state.cues ? state.cues.reduce(function (n, q) {
+          return n + (q.words ? q.words.filter(function (w) { return w.marker; }).length : 0);
+        }, 0) : 0
+      });
       d.wpNsfw = String((LOCAL.hybridTokens || []).filter(function (t) { return t.nsfw; }).length);
       d.wpHybrid = HYBRID.note || '';
       try {
@@ -1440,18 +1457,29 @@
     const keep = [];
     let off = [];
     const words = cue.words.slice();
+    // Measure on a hidden copy of the line: writing into the live one left the typing caret painted at
+    // the old position, so a second bar appeared further up the screen.
+    const probe = line.cloneNode(false);
+    probe.style.position = 'absolute';
+    probe.style.visibility = 'hidden';
+    probe.style.left = '-99999px';
+    probe.style.top = '0';
+    probe.style.pointerEvents = 'none';
+    line.parentNode.appendChild(probe);
+    try {
     // from the longest prefix down, take the first that paints as one row
     for (let n = words.length - 1; n >= 1; n--) {
-      line.textContent = '';
+      probe.textContent = '';
       for (let i = 0; i < n; i++) {
-        line.appendChild(document.createTextNode((i ? ' ' : '') + C.wordText(words[i])));
+        probe.appendChild(document.createTextNode((i ? ' ' : '') + C.wordText(words[i])));
       }
-      if (rowsIn(line) === 1) {
+      if (rowsIn(probe) === 1) {
         for (let i = 0; i < n; i++) keep.push(words[i]);
         for (let i = n; i < words.length; i++) off.push(words[i]);
         break;
       }
     }
+    } finally { probe.remove(); }
     if (!keep.length || !off.length) return;
     const first = Object.assign({}, cue);
     first.words = keep;

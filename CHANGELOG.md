@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.10
+
+- **No second typing caret.** Splitting a cue at paint time wrote into the live line to measure it, which
+  left the caret painted at the old position - a second bar further up the screen. The measurement now
+  happens on a hidden copy of the line, and the typing class is cleared from every word before it is
+  applied to the current one.
+- **Recovery reports itself.** The page exposes `data-wp-recovery` with the pass note, heard/ok counts,
+  the last window error, whether audio is running, whether the engine is in buffer-only mode, whether the
+  audio-ahead streams are registered, and how many censored markers are on screen - so "which link is
+  failing" is answerable instead of guessed.
+
 ## 1.7.9
 
 - **Why the swears never landed: `captionsDriving()` was called but never defined.** Every audio segment
