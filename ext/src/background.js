@@ -37,6 +37,8 @@ async function pullStyle() {
   }
 }
 
+let whisperTabId = null;
+
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   if (msg && msg.source === 'wp-offscreen') {
     // progress/errors to the popup, words to the tab that is being transcribed
@@ -55,7 +57,6 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
 
   if (!msg) return;
   /* ---- local captions: the offscreen document runs Whisper, the tab that asked gets the words ---- */
-  let whisperTabId = null;
 
   async function ensureOffscreen() {
     const existing = await chrome.runtime.getContexts({
@@ -79,7 +80,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
     return true;
   }
 
-  if (msg.source === 'wp-content' && !msg.relayed && msg.type && msg.type.indexOf('wp:whisper-') === 0) {
+  if (msg.source === 'wp-content' && !msg.relayed &&
+      (msg.type === 'wp:prefetch-set' || (msg.type && msg.type.indexOf('wp:whisper-') === 0))) {
     if (sender && sender.tab) whisperTabId = sender.tab.id;
     ensureOffscreen().then(async function (ok) {
       if (!ok) return respond({ ok: false });
