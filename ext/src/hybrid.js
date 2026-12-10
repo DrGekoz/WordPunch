@@ -43,6 +43,43 @@
     return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   }
 
+  /** Is this word a piece of a censored-word marker? YouTube splits "[ __ ]" into three words. */
+  function markerHead(text) { return /^\[$/.test(String(text || '')); }
+  function markerTail(text) { return /^\]$/.test(String(text || '')); }
+  function markerBody(text) { return /^_+$/.test(String(text || '')); }
+
+  /** Join "[", "__", "]" back into one "[ __ ]" word. Times of the pieces are kept in the merge. */
+  function joinMarkerWords(words) {
+    const out = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      const text = String(w.text || '');
+      if (isMarker(text)) { out.push(w); continue; }
+      // "[ __ ]" - head, one or more underscore runs, tail
+      if (markerHead(text) && !markerTail(text)) {
+        let j = i + 1;
+        let body = '';
+        while (j < words.length && markerBody(String(words[j].text || ''))) { body += String(words[j].text); j++; }
+        if (body && j < words.length && markerTail(String(words[j].text || ''))) {
+          const last = words[j];
+          out.push({ text: '[' + body + ']', start: w.start, end: last.end, marker: true });
+          i = j;
+          continue;
+        }
+      }
+      // "[_ _" - half and half either side of a space
+      if (markerBody(text.replace(/^\[/, '')) && /^\[/.test(text) && i + 1 < words.length &&
+          markerTail(String(words[i + 1].text || ''))) {
+        const last = words[i + 1];
+        out.push({ text: text + last.text, start: w.start, end: last.end, marker: true });
+        i = i + 1;
+        continue;
+      }
+      out.push(w);
+    }
+    return out;
+  }
+
   /**
    * Flatten cues into tokens. Each cue's words share the cue's time span, so a token starts out with
    * the cue's start and end; alignment replaces those with real word times where the local model heard
@@ -58,9 +95,10 @@
         .trim()
         .split(' ')
         .filter(function (w) { return w.length; });
-      for (const w of words) {
-        if (isNoise(w)) continue;
-        tokens.push({ text: w, start: start, end: end, marker: isMarker(w), cueStart: start, cueEnd: end });
+      const joined = joinMarkerWords(words.map(function (w) { return { text: w, start: start, end: end }; }));
+      for (const w of joined) {
+        if (isNoise(w.text)) continue;
+        tokens.push({ text: w.text, start: start, end: end, marker: !!w.marker || isMarker(w.text), cueStart: start, cueEnd: end });
       }
     }
     return tokens;
@@ -80,13 +118,16 @@
       const cueEnd = Math.max(cueStart + 1, Number(cue.end) || cueStart + 1);
       const words = (cue.words && cue.words.length) ? cue.words : null;
       if (words) {
-        for (const w of words) {
+        const joined = joinMarkerWords(words.map(function (w) {
+          return { text: String(w.text), start: Number(w.start) || cueStart, end: Number(w.end) || 0 };
+        }));
+        for (const w of joined) {
           if (isNoise(w.text)) continue;
           tokens.push({
             text: String(w.text),
             start: Math.round(Number(w.start) || cueStart),
             end: Math.round(Number(w.end) || (Number(w.start) || cueStart) + 120),
-            marker: isMarker(w.text),
+            marker: !!w.marker || isMarker(w.text),
             cueId: cueId,
             cueStart: cueStart,
             cueEnd: cueEnd

@@ -884,8 +884,21 @@
         ok: HYBRID.okCount || 0,
         lastErr: HYBRID.lastWinError || '',
         audio: LOCAL.on ? 'on' : 'off',
-        bufferOnly: (function () { try { return captionsDriving(); } catch (e) { return 'err'; } })(),
+        bufferOnly: (function () {
+          try { return captionsDriving(); } catch (e) { return 'err:' + String(e && e.message || e); }
+        })(),
         prefetch: LOCAL.prefetchFor === LOCAL.videoKey ? 'on' : 'off',
+        // markers as seen in the raw caption stream, before anything is cleaned or merged
+        rawMarkers: (function () {
+          const src = (HYBRID.cues || []);
+          let n = 0;
+          const samples = [];
+          for (let i = 0; i < src.length && samples.length < 4; i++) {
+            const txt = String(src[i].text || '');
+            if (/\[[\s_]*\]/.test(txt)) { n++; if (samples.length < 4) samples.push(txt.slice(0, 42)); }
+          }
+          return { count: n, samples: samples };
+        })(),
         markers: state.cues ? state.cues.reduce(function (n, q) {
           return n + (q.words ? q.words.filter(function (w) { return w.marker; }).length : 0);
         }, 0) : 0
@@ -1167,6 +1180,17 @@
     }
   }
 
+  /**
+   * Is the caption track driving what is on screen?
+   *
+   * When it is, the engine only has to keep the audio (so a censored word can be listened to again) and
+   * does not need to transcribe - which is the whole GPU saving of the hybrid mode.
+   */
+  function captionsDriving() {
+    return !!(LOCAL.hybridCues && LOCAL.hybridKey === LOCAL.videoKey && state.captionLines && state.cues &&
+      state.cues.length);
+  }
+
   /** Show the YouTube-timed transcript, which is the caption timing plus any recovered words. */
   function renderHybrid() {
     if (!LOCAL.hybridCues || !LOCAL.hybridCues.length || LOCAL.hybridKey !== LOCAL.videoKey) return false;
@@ -1262,18 +1286,7 @@
     LOCAL.segmentMs = 2000;
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
 
-    /**
-   * Is the caption track driving what is on screen?
-   *
-   * When it is, the engine only has to keep the audio (so a censored word can be listened to again) and
-   * does not need to transcribe - which is the whole GPU saving of the hybrid mode.
-   */
-  function captionsDriving() {
-    return !!(LOCAL.hybridCues && LOCAL.hybridKey === LOCAL.videoKey && state.captionLines && state.cues &&
-      state.cues.length);
-  }
-
-  function sendBlob(blob, anchor) {
+    function sendBlob(blob, anchor) {
       blob.arrayBuffer().then(function (buf) {
         const bytes = new Uint8Array(buf);
         let bin = '';
