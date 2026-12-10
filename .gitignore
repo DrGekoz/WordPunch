@@ -2,3 +2,10 @@ node_modules/
 *.log
 .oilslick*
 __pycache__/
+
+# large local accuracy fixtures (the captions and scripts stay tracked)
+testdata/testvid.mp4
+testdata/testvid.*.mp4
+testdata/transcript.json
+testdata/capture.log
+testdata/serve.log
