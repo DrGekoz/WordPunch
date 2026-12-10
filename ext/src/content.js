@@ -570,10 +570,83 @@
 
   /* ---------------------------------------------------------------- local captions (Whisper) */
 
-  const LOCAL = { on: false, stream: null, ctx: null, proc: null, gain: null, words: [] };
+  const LOCAL = { on: false, stream: null, ctx: null, proc: null, gain: null, words: [],
+                  videoKey: '', session: 0, saveTimer: null };
+
+  /** A stable identity for the video on screen, so one video's transcript can never bleed into the next. */
+  function videoKey() {
+    return C.videoKeyFor(location.href);
+  }
+
+  const CACHE_PREFIX = 'wpCache:';
+
+  function loadCache(key) {
+    return new Promise(function (resolve) {
+      if (!key) return resolve([]);
+      try {
+        chrome.storage.local.get([CACHE_PREFIX + key], function (data) {
+          void chrome.runtime.lastError;
+          const hit = data && data[CACHE_PREFIX + key];
+          resolve(hit && Array.isArray(hit.words) ? hit.words : []);
+        });
+      } catch (e) {
+        resolve([]);
+      }
+    });
+  }
+
+  /** Write the transcript back, debounced: a long video transcribes hundreds of segments. */
+  function saveCache() {
+    if (!LOCAL.videoKey) return;
+    if (LOCAL.saveTimer) clearTimeout(LOCAL.saveTimer);
+    LOCAL.saveTimer = setTimeout(function () {
+      LOCAL.saveTimer = null;
+      const words = C.trimWords(LOCAL.words, 24000);
+      const payload = {};
+      payload[CACHE_PREFIX + LOCAL.videoKey] = { words: words, updated: Date.now() };
+      try {
+        chrome.storage.local.set(payload, function () { void chrome.runtime.lastError; });
+      } catch (e) { /* ignore */ }
+    }, 1200);
+  }
 
   function localWanted() {
     return !!state.style.localCaptions || state.localForVideo === true;
+  }
+
+  /**
+   * Switching video on YouTube does not reload the page, so the old transcript has to be torn down
+   * explicitly - otherwise the next video shows the previous one's captions until the extension is
+   * toggled off and on again.
+   */
+  function resetForNewVideo() {
+    const next = videoKey();
+    if (next === LOCAL.videoKey) return;
+    const wasLocal = LOCAL.on;
+    stopLocal();
+    LOCAL.words = [];
+    LOCAL.videoKey = next;
+    LOCAL.session += 1;
+    state.rawCues = [];
+    state.active = false;
+    state.stage = 'idle';
+    localChip('');
+    try {
+      const root = document.getElementById('wordpunch-root');
+      if (root) root.remove();
+    } catch (e) { /* ignore */ }
+    chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-reset' }, function () { void chrome.runtime.lastError; });
+    if (localWanted()) primeFromCache(next);
+    if (wasLocal || localWanted()) {
+      setTimeout(function () {
+        if (state.video && localWanted()) startLocal(state.video);
+      }, 600);
+    }
+  }
+
+  function watchVideoIdentity() {
+    if (LOCAL.watcher) clearInterval(LOCAL.watcher);
+    LOCAL.watcher = setInterval(resetForNewVideo, 1000);
   }
 
   function stopLocal() {
@@ -640,10 +713,33 @@
     state.active = true;
     if (!state.raf) tick();
     localChip('');
+    breadcrumb();   // after the cues exist, so the debug breadcrumb reports the new counts
+  }
+
+  /**
+   * Put the cached transcript on screen straight away. This deliberately does not need the audio tap:
+   * a returning viewer (or a jump into the middle of a long video) should see the right words before
+   * any capture starts, and on a cold page load captureStream often has no audio track yet.
+   */
+  function primeFromCache(key) {
+    return loadCache(key).then(function (cached) {
+      if (!cached.length) return 0;
+      if (videoKey() !== key) return 0;          // navigated away while the read was in flight
+      const added = C.mergeWords(LOCAL.words, cached);
+      if (!added && state.rawCues && state.rawCues.length) return 0;
+      rebuildFromLocalWords();
+      localChip('Local captions \u00b7 ' + LOCAL.words.length + ' words cached');
+      setTimeout(function () { localChip(''); }, 2500);
+      return added;
+    });
   }
 
   async function startLocal(video) {
     if (LOCAL.on) return;
+    if (!LOCAL.words.length) {
+      LOCAL.videoKey = LOCAL.videoKey || videoKey();
+      primeFromCache(LOCAL.videoKey);
+    }
     const stream = typeof video.captureStream === 'function' ? video.captureStream()
       : (typeof video.mozCaptureStream === 'function' ? video.mozCaptureStream() : null);
     if (!stream || !stream.getAudioTracks().length) {
@@ -652,7 +748,8 @@
     }
     LOCAL.on = true;
     LOCAL.stream = stream;
-    LOCAL.words = [];
+    LOCAL.videoKey = videoKey();
+    LOCAL.session += 1;
     state.localForVideo = true;
 
     // Record the element's own audio track in short, self-contained segments. A single recorder with
@@ -750,16 +847,15 @@
     if (LOCAL.poll) clearInterval(LOCAL.poll);
     LOCAL.poll = setInterval(function () {
       if (!LOCAL.on) return;
-      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-drain' }, function (res) {
+      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-drain', session: LOCAL.session }, function (res) {
         void chrome.runtime.lastError;
-        if (!res || !res.words || !res.words.length) return;
-        const seen = new Set(LOCAL.words.map(function (w) { return w.start + '|' + w.text; }));
-        for (const w of res.words) {
-          const key = w.start + '|' + w.text;
-          if (!seen.has(key)) { seen.add(key); LOCAL.words.push(w); }
+        // a response from a previous video (or a previous session of this one) is never rendered
+        if (!res || res.session !== LOCAL.session) return;
+        if (!res.words || !res.words.length) return;
+        if (C.mergeWords(LOCAL.words, res.words)) {
+          rebuildFromLocalWords();
+          saveCache();
         }
-        LOCAL.words.sort(function (a, b) { return a.start - b.start; });
-        rebuildFromLocalWords();
       });
     }, 700);
 
@@ -838,6 +934,9 @@
     }
     if (localWanted()) {
       stopLocal();
+      // show whatever is already cached for this video before the tap has produced anything
+      LOCAL.videoKey = LOCAL.videoKey || videoKey();
+      if (!LOCAL.words.length) primeFromCache(LOCAL.videoKey);
       startLocal(video);
       state.videoId = vid;
       state.active = true;
@@ -1174,6 +1273,7 @@
   });
 
   console.log(LOG + ' content script ready');
+  watchVideoIdentity();
 
   /* Debug handle for automated verification (read-only use). */
   globalThis.__wordpunchDebug = {

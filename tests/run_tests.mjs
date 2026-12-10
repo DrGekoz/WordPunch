@@ -466,6 +466,64 @@ check('a resync (zeroed trims) reproduces the computed default', () => {
 
 setTimeout(() => {
   console.log('');
+  /* ---- local transcript caching, dedupe and per-video identity ---- */
+
+  check('video key comes from the watch query', () => {
+    eq(C.videoKeyFor('https://www.youtube.com/watch?v=pPGXbaNqU4I&t=90s'), 'yt:pPGXbaNqU4I');
+  });
+
+  check('video key comes from shorts and embeds', () => {
+    eq(C.videoKeyFor('https://www.youtube.com/shorts/abc123XYZ_-'), 'yt:abc123XYZ_-');
+    eq(C.videoKeyFor('https://www.youtube.com/embed/abc123XYZ_-'), 'yt:abc123XYZ_-');
+  });
+
+  check('different videos never share a key', () => {
+    ok(C.videoKeyFor('https://www.youtube.com/watch?v=aaaaaaaaaaa') !==
+       C.videoKeyFor('https://www.youtube.com/watch?v=bbbbbbbbbbb'), 'two videos collided');
+  });
+
+  check('a non-youtube page still gets a stable key', () => {
+    eq(C.videoKeyFor('https://example.com/clip'), 'url:https://example.com/clip');
+  });
+
+  check('merging the same words twice adds nothing', () => {
+    const words = [{ text: 'hello', start: 1000, end: 1300 }];
+    eq(C.mergeWords(words, [{ text: 'hello', start: 1010, end: 1300 }]), 0);
+    eq(words.length, 1);
+  });
+
+  check('overlapping segments do not repeat words on screen', () => {
+    const a = [{ text: 'the', start: 0, end: 200 }, { text: 'big', start: 200, end: 500 }];
+    const b = [{ text: 'big', start: 210, end: 500 }, { text: 'sea', start: 500, end: 800 }];
+    eq(C.mergeWords(a, b), 1);
+    eq(a.map((w) => w.text).join(' '), 'the big sea');
+  });
+
+  check('punctuation and case do not defeat the dedupe', () => {
+    const words = [{ text: 'Big,', start: 500, end: 700 }];
+    eq(C.mergeWords(words, [{ text: 'big', start: 505, end: 700 }]), 0);
+  });
+
+  check('merging keeps the transcript in time order', () => {
+    const words = [{ text: 'later', start: 900, end: 1000 }];
+    C.mergeWords(words, [{ text: 'earlier', start: 100, end: 200 }]);
+    eq(words[0].text, 'earlier');
+  });
+
+  check('trim keeps the newest words', () => {
+    const words = [];
+    for (let i = 0; i < 10; i++) words.push({ text: 'w' + i, start: i * 100, end: i * 100 + 80 });
+    const trimmed = C.trimWords(words, 3);
+    eq(trimmed.length, 3);
+    eq(trimmed[2].text, 'w9');
+  });
+
+  check('cached transcript answers what is being spoken', () => {
+    const words = [{ text: 'one', start: 0, end: 400 }, { text: 'two', start: 400, end: 800 }];
+    eq(C.wordAt(words, 500).text, 'two');
+    eq(C.wordAt(words, -10), null);
+  });
+
   console.log(pass + ' passed, ' + fail + ' failed');
   if (fail) {
     failures.forEach((f) => console.log('  - ' + f));

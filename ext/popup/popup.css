@@ -488,3 +488,13 @@ h1 {
 
 .local-note{margin:4px 0 2px;padding:0 2px;font-size:10px;line-height:1.4;color:#8b95a8}
 .local-note[hidden]{display:none}
+
+/* speech-model download progress */
+.dl{margin:6px 0 4px;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.03)}
+.dl[hidden]{display:none}
+.dl-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c6cddb;letter-spacing:.02em}
+.dl-bar{height:6px;margin:6px 0 4px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
+.dl-bar > div{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#ffd400,#ff8a3d);transition:width .18s ease}
+.dl-bytes{font-size:9.5px;color:#7f8899;font-variant-numeric:tabular-nums}
+.dl.done .dl-bar > div{background:#4bcf7a}
+.dl.err .dl-bar > div{background:#ff5252}

@@ -149,6 +149,9 @@
     $('nsfwHighlight').value = s.nsfwHighlight || '#FF2D2D';
     $('nsfwColourRow').hidden = !s.localCaptions;
     $('localNote').hidden = !s.localCaptions;
+    paintDownload(null);
+    watchDownloads();
+    syncDownloadBar();
 
     document.querySelectorAll('.preset').forEach(function (el) {
       el.classList.toggle('active', el.dataset.preset === s.preset);
@@ -523,6 +526,55 @@
     if (!el) return;
     el.hidden = !text;
     el.textContent = text || '';
+  }
+
+  /* ---- speech model download bar ------------------------------------------------ */
+
+  function fmtMb(bytes) {
+    return (bytes / 1048576).toFixed(1) + ' MB';
+  }
+
+  function paintDownload(state) {
+    const wrap = $('dlWrap');
+    if (!wrap) return;
+    if (!state) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    wrap.classList.toggle('done', !!state.done);
+    wrap.classList.toggle('err', !!state.error);
+    $('dlLabel').textContent = state.error ? 'Model download failed'
+      : (state.done ? 'Speech model ready' : (state.label || 'Downloading speech model'));
+    $('dlPct').textContent = state.error ? '!' : (state.pct || 0) + '%';
+    $('dlFill').style.width = Math.max(0, Math.min(100, state.pct || 0)) + '%';
+    $('dlBytes').textContent = state.error ? String(state.error).slice(0, 90)
+      : (state.total ? fmtMb(state.loaded || 0) + ' of ' + fmtMb(state.total) + (state.file ? '  ' + state.file : '')
+                     : (state.done ? '' : 'starting…'));
+  }
+
+  function syncDownloadBar() {
+    try {
+      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status' }, function (res) {
+        void chrome.runtime.lastError;
+        const dl = res && res.download;
+        if (!dl) { paintDownload(null); return; }
+        if (dl.error) paintDownload({ pct: 0, error: dl.error });
+        else if (dl.done || dl.pct >= 100) paintDownload({ pct: 100, done: true, label: 'Speech model ready' });
+        else paintDownload(dl);
+      });
+    } catch (e) { /* ignore */ }
+  }
+
+  function watchDownloads() {
+    chrome.runtime.onMessage.addListener(function (msg) {
+      if (!msg || msg.source !== 'wp-offscreen') return;
+      if (msg.type === 'wp:whisper-progress' && msg.total) {
+        paintDownload({ pct: msg.pct || 0, loaded: msg.loaded, total: msg.total, file: (msg.file || '').split('/').pop() });
+      } else if (msg.type === 'wp:whisper-ready') {
+        paintDownload({ pct: 100, done: true, label: 'Speech model ready' });
+        setTimeout(function () { paintDownload(null); }, 2500);
+      } else if (msg.type === 'wp:whisper-error') {
+        paintDownload({ pct: 0, error: msg.error || 'unknown error' });
+      }
+    });
   }
 
   function paintSync() {

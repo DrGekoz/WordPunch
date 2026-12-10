@@ -396,6 +396,73 @@
     return '';
   }
 
+  /* --------------------------------------------------- local transcript bookkeeping */
+
+  /**
+   * A stable id for the video in the URL, so a transcript can be cached per video and never shown on
+   * the next one. YouTube reuses the page for navigation, so the URL is the identity, not the document.
+   */
+  function videoKeyFor(href) {
+    const url = String(href || '');
+    let m = url.match(/[?&]v=([\w-]{6,})/);
+    if (m) return 'yt:' + m[1];
+    m = url.match(/\/shorts\/([\w-]{6,})/);
+    if (m) return 'yt:' + m[1];
+    m = url.match(/\/embed\/([\w-]{6,})/);
+    if (m) return 'yt:' + m[1];
+    try {
+      const u = new URL(url);
+      return 'url:' + u.origin + u.pathname;
+    } catch (e) {
+      return 'url:unknown';
+    }
+  }
+
+  function wordKey(w) {
+    return Math.round((w && w.start || 0) / 120) + '|' +
+      String((w && w.text) || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  /**
+   * Merge a fresh batch into an existing transcript, dropping duplicates. Segment boundaries overlap a
+   * little and the same phrase can be returned twice, which is what makes words repeat on screen.
+   * Returns how many words were actually added.
+   */
+  function mergeWords(existing, incoming) {
+    const target = Array.isArray(existing) ? existing : [];
+    const seen = Object.create(null);
+    for (const w of target) seen[wordKey(w)] = 1;
+    let added = 0;
+    for (const raw of incoming || []) {
+      const text = String((raw && raw.text) || '').trim();
+      if (!text) continue;
+      const w = { text: text, start: Math.round(raw.start || 0), end: Math.round(raw.end || 0) };
+      const k = wordKey(w);
+      if (seen[k]) continue;
+      seen[k] = 1;
+      target.push(w);
+      added++;
+    }
+    if (added) target.sort(function (a, b) { return a.start - b.start; });
+    return added;
+  }
+
+  /** Trim a transcript down to what a browser can afford to keep for one video. */
+  function trimWords(words, cap) {
+    const arr = Array.isArray(words) ? words : [];
+    const limit = cap || 24000;
+    return arr.length > limit ? arr.slice(arr.length - limit) : arr;
+  }
+
+  /** The word that is being spoken at a media time, or null. Used to resume from the cached transcript. */
+  function wordAt(words, ms) {
+    const arr = words || [];
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i].start <= ms) return arr[i];
+    }
+    return null;
+  }
+
   /** The one true word style. The page and the popup both call this. */
   function cssFor(style) {
     const w = Math.max(0, style.outlineWidth || 0);
@@ -582,6 +649,10 @@
     overlayCss: overlayCss,
     cssFor: cssFor,
     isNsfwWord: isNsfwWord,
+    videoKeyFor: videoKeyFor,
+    mergeWords: mergeWords,
+    trimWords: trimWords,
+    wordAt: wordAt,
     highlightColour: highlightColour,
     syllables: syllables,
     wordWeight: wordWeight,

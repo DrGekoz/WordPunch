@@ -39,6 +39,7 @@ let heardMs = 0;
 let engineName = '';
 const pending = [];   // words waiting for the tab to collect them
 let backendName = '';
+let download = null;   // {pct, loaded, total, file, error} for the settings-panel progress bar
 
 function post(msg) {
   chrome.runtime.sendMessage(Object.assign({ source: 'wp-offscreen' }, msg)).catch(function () {});
@@ -53,12 +54,19 @@ function loadParakeet() {
     preprocessorBackend: 'js',
     progress: function (p) {
       if (p && p.total) {
+        download = {
+          pct: Math.round((p.loaded / p.total) * 100),
+          loaded: p.loaded,
+          total: p.total,
+          file: p.file,
+          error: null
+        };
         post({
           type: 'wp:whisper-progress',
           file: p.file,
           loaded: p.loaded,
           total: p.total,
-          pct: Math.round((p.loaded / p.total) * 100)
+          pct: download.pct
         });
       }
     }
@@ -71,10 +79,12 @@ function loadParakeet() {
     }
     engineName = 'parakeet';
     backendName = 'parakeet/webgpu';
+    download = { pct: 100, done: true, error: null };
     post({ type: 'wp:whisper-ready', backend: 'parakeet 0.6B (webgpu)' });
     return model;
   }).catch(function (err) {
     parakeetPromise = null;
+    download = { pct: 0, error: String(err && err.message || err) };
     post({ type: 'wp:whisper-error', error: 'parakeet: ' + String(err && err.message || err) });
     throw err;
   });
@@ -261,13 +271,14 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
     // the tab asks for what has been transcribed since it last asked; the push path is unreliable
     const out = pending.slice();
     pending.length = 0;
-    respond({ ok: true, words: out, engine: engineName, backend: backendName, heardMs: heardMs });
+    respond({ ok: true, words: out, session: msg.session, engine: engineName, backend: backendName, heardMs: heardMs });
     return true;
   }
 
   if (msg.type === 'wp:whisper-status') {
     respond({
       engine: engineName || 'none',
+      download: download,
       parakeetReady: !!parakeetModel,
       moonshineReady: !!moonshinePipe,
       busy: busy,
