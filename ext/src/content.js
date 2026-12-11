@@ -28,7 +28,6 @@
     line: null,
     wordEls: [],
     charSets: [],
-    caret: null,
     trackSource: '',
     noCaptions: {},   // videoId -> when we found none, so one dead video never keeps retrying
     cueIndex: -1,
@@ -129,7 +128,6 @@
     state.block = null;
     state.line = null;
     state.wordEls = [];
-    state.caret = null;
     state.cueIndex = -1;
     state.wordIndex = -2;
     if (state.root) state.root.classList.remove('wp-visible');
@@ -161,6 +159,7 @@
         span.textContent = w.text;
       }
       if (hide && i > 0) span.classList.add('wp-hid');
+      if (isActive && anim === 'typewriter' && i === 0) span.classList.add('wp-typing');
       els.push(span);
       charSets.push(chars);
       line.appendChild(span);
@@ -196,7 +195,7 @@
   }
 
   /** Paint the active cue plus, depending on the mode, earlier held lines or dimmed upcoming ones. */
-  function renderCue(index, cueTimeMs) {
+  function renderCue(index) {
     const root = ensureOverlay();
     if (!root || !state.timeline) return;
     applyRootStyle();
@@ -220,16 +219,13 @@
     }
 
     root.appendChild(block);
-    // A reflow can recurse into renderCue before this render finishes. Publish the block now so
-    // clearCue or the next render removes it, instead of leaving a second overlay on screen.
-    state.block = block;
     // last resort: a lone word wider than the row still has to fit
     for (const line of builtRows) fitLineToRow(line);
 
     /* If a row still overflows its box, the measurement was optimistic: cut the rows a little tighter
        and paint once more, so the overflow becomes the next line in time instead of wrapping under. */
-    const over = builtRows.findIndex(function (l) { return rowsIn(l) > 1; });
-    if (over >= 0 && !state._repairing) {
+    const over = builtRows.some(function (l) { return rowsIn(l) > 1; });
+    if (over && !state._repairing) {
       if ((state._limitBias || 1) > 0.62) {
         state._repairing = true;
         state._limitBias = Math.max(0.60, (state._limitBias || 1) * 0.94);
@@ -239,21 +235,16 @@
       }
       // Measurement cannot do better than this (an unloaded font, a very wide word): cut the cue itself
       // so one line means one line, and the rest plays as the following line at its own time.
-      const activeCue = state.timeline.cues[index];
-      if (!state._forcesplit && forceSplitCue(rows[over].cue, builtRows[over])) {
-        const at = cueTimeMs ?? (state.video ? state.video.currentTime * 1000 : activeCue.start);
-        const next = state.timeline.indexAt(at);
-        clearCue();
+      if (!state._forcesplit) {
         state._forcesplit = true;
-        try {
-          if (next >= 0) { state.cueIndex = next; renderCue(next, at); }
-        } finally { state._forcesplit = false; }
+        forceSplitCue(state.cueIndex, builtRows[0]);
+        state._forcesplit = false;
         return;
       }
     }
     root.classList.add('wp-visible');
+    state.block = block;
     state.line = activeLine;
-    state.caret = null;
     state.wordEls = activeEls || [];
     state.charSets = activeChars;
     state.wordIndex = -2;
@@ -275,8 +266,7 @@
       // every style highlights the current word with the accent colour; the motion comes on top
       el.classList.toggle('wp-cur', i === idx);
       if (i === idx) {
-        const nsfwColour = cue.words[i].nsfw ? (state.style.nsfwHighlight || '#FF2D2D') :
-          C.highlightColour(el.textContent, state.style);
+        const nsfwColour = C.highlightColour(el.textContent, state.style);
         if (nsfwColour) el.style.color = nsfwColour;
         else if (el.style.color) el.style.color = '';
       } else {
@@ -285,23 +275,25 @@
       }
     }
 
-    if (anim === 'typewriter') {
+    if (anim === 'typewriter' && idx >= 0) {
       const w = cue.words[idx];
       const chars = state.charSets[idx] || [];
-      const span = w ? Math.max(1, w.end - w.start) : 1;
-      const frac = w ? Math.min(1, Math.max(0, (t - w.start) / span)) : 0;
+      const span = Math.max(1, (w.end - w.start) || 1);
+      const frac = Math.min(1, Math.max(0, (t - w.start) / span));
       const shown = chars.length ? Math.max(1, Math.ceil(frac * chars.length)) : 0;
-      for (let i = 0; i < state.charSets.length; i++) {
-        const letters = state.charSets[i];
-        const visible = i < idx ? letters.length : (i === idx ? shown : 0);
-        for (let c = 0; c < letters.length; c++) letters[c].classList.toggle('wp-on', c < visible);
+      for (let c = 0; c < chars.length; c++) chars[c].classList.toggle('wp-on', c < shown);
+      for (let i = 0; i < idx; i++) {
+        const prev = state.charSets[i] || [];
+        for (const c of prev) c.classList.add('wp-on');
       }
-      const caret = chars[shown - 1] || null;
-      if (caret !== state.caret) {
-        if (state.caret) state.caret.classList.remove('wp-typing');
-        if (caret) caret.classList.add('wp-typing');
-        state.caret = caret;
+      for (let i = idx + 1; i < state.wordEls.length; i++) {
+        const nxt = state.charSets[i] || [];
+        for (const c of nxt) c.classList.remove('wp-on');
       }
+      state.wordEls.forEach(function (el, i) {
+        if (i === idx) { if (!el.classList.contains('wp-typing')) el.classList.add('wp-typing'); }
+        else if (el.classList.contains('wp-typing')) el.classList.remove('wp-typing');
+      });
       return;
     }
 
@@ -343,17 +335,16 @@
     const t = state.video.currentTime * 1000;
     // pull the cue switch forward by half the lead so its first word is not clipped
     const cueLead = Math.max(0, Math.min(600, Math.round(C.syncLead(state.style) * 0.5)));
-    const cueTime = t + cueLead;
-    const idx = state.timeline.indexAt(cueTime);
+    const idx = state.timeline.indexAt(t + cueLead);
     if (idx === -1) {
       if (state.cueIndex !== -1) clearCue();
       return;
     }
     if (idx !== state.cueIndex) {
       state.cueIndex = idx;
-      renderCue(idx, cueTime);
+      renderCue(idx);
     }
-    let cue = state.timeline?.cues[state.cueIndex];
+    const cue = state.timeline.cues[idx];
     if (cue) {
       // Trigger word visuals early enough that the animation FINISHES on the spoken word.
       // Entrance animations lead by their own duration; karaoke/typewriter lead by 0. The user's
@@ -362,11 +353,8 @@
       const tLead = t + lead;
       const before = state.wordIndex;
       const wordNow = C.Timeline.wordIndexAt(cue, tLead);
-      if (wordNow >= 0 && wordNow < before) {
-        renderCue(state.cueIndex, cueTime);
-        cue = state.timeline?.cues[state.cueIndex];
-      }
-      if (cue) paintWords(cue, tLead);
+      if (wordNow >= 0 && wordNow < before) renderCue(idx);
+      paintWords(cue, tLead);
     }
   }
 
@@ -404,15 +392,12 @@
   /** Hand the audio streams to the engine once per video, so censored words can be read ahead. */
   function startPrefetch() {
     if (LOCAL.prefetchFor === LOCAL.videoKey) return;
-    const key = LOCAL.prefetchFor = LOCAL.videoKey;
+    LOCAL.prefetchFor = LOCAL.videoKey;
     requestAudioInfo().then(function (info) {
-      if (key !== LOCAL.videoKey) return;
       const formats = (info && info.formats) || [];
       if (!formats.length) { HYBRID.note += ' no-audio'; return; }
-      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:prefetch-set', formats: formats, videoKey: key }, function (res) {
+      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:prefetch-set', formats: formats }, function (res) {
         void chrome.runtime.lastError;
-        if (key !== LOCAL.videoKey) return;
-        LOCAL.prefetchReady = res && res.ok ? key : null;
         HYBRID.note += (res && res.ok) ? ' ahead-on' : ' ahead-off';
       });
     });
@@ -814,12 +799,8 @@
     HYBRID.cues = null;
     HYBRID.forKey = null;
     HYBRID.heard = {};
+    HYBRID.missed = {};
     HYBRID.tries = {};
-    HYBRID.okCount = 0;
-    HYBRID.lastWinError = '';
-    HYBRID.engine = '';
-    HYBRID.ringSegments = 0;
-    HYBRID.lastProbe = null;
     LOCAL.videoKey = next;
     LOCAL.session += 1;
     state.rawCues = [];
@@ -902,26 +883,9 @@
         heard: Object.keys(HYBRID.heard || {}).length,
         ok: HYBRID.okCount || 0,
         lastErr: HYBRID.lastWinError || '',
-        engine: HYBRID.engine,
-        ringSegments: HYBRID.ringSegments,
         audio: LOCAL.on ? 'on' : 'off',
-        bufferOnly: (function () {
-          try { return captionsDriving(); } catch (e) { return 'err:' + String(e && e.message || e); }
-        })(),
-        prefetch: LOCAL.prefetchReady === LOCAL.videoKey ? 'on' : 'off',
-        horizonMs: RECOVERY_LOOKAHEAD_MS,
-        lastProbe: HYBRID.lastProbe || null,
-        // markers as seen in the raw caption stream, before anything is cleaned or merged
-        rawMarkers: (function () {
-          const src = (HYBRID.cues || []);
-          let n = 0;
-          const samples = [];
-          for (let i = 0; i < src.length && samples.length < 4; i++) {
-            const txt = String(src[i].text || '');
-            if (/\[[\s_]*\]/.test(txt)) { n++; if (samples.length < 4) samples.push(txt.slice(0, 42)); }
-          }
-          return { count: n, samples: samples };
-        })(),
+        bufferOnly: (function () { try { return captionsDriving(); } catch (e) { return 'err'; } })(),
+        prefetch: LOCAL.prefetchFor === LOCAL.videoKey ? 'on' : 'off',
         markers: state.cues ? state.cues.reduce(function (n, q) {
           return n + (q.words ? q.words.filter(function (w) { return w.marker; }).length : 0);
         }, 0) : 0
@@ -966,7 +930,7 @@
     return Object.prototype.hasOwnProperty.call(RETRY_MS, stage) ? RETRY_MS[stage] : 3000;
   }
 
-  const HYBRID = { cues: null, forKey: null, heard: {}, tries: {}, busy: false, lastRun: 0, note: '', lastWinError: '', engine: '', ringSegments: 0 };
+  const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, busySince: 0, lastRun: 0, note: '', lastWinError: '' };
 
   /** Resolve with a fallback if the promise has not settled in time. A missing bridge reply must not latch. */
   function withTimeout(promise, ms, fallback) {
@@ -1021,7 +985,6 @@
   async function hybridCues() {
     if (HYBRID.cues && HYBRID.forKey === LOCAL.videoKey) return HYBRID.cues;
     // the page bridge answers with the player payload, whose caption list is on .tracks
-    const key = LOCAL.videoKey;
     const info = await withTimeout(requestTracks(), 1500, null);
     let tracks = (info && Array.isArray(info.tracks)) ? info.tracks : (Array.isArray(info) ? info : null);
     HYBRID.note = 'bridge:' + (tracks ? tracks.length : 'null');
@@ -1047,11 +1010,11 @@
         HYBRID.note += ' captured:' + (cues ? cues.length : 0);
       }
     }
-    if (key !== LOCAL.videoKey) return null;
     if (!cues || !cues.length) { HYBRID.note += ' cues:0'; setNativeCaptionsOff(); return null; }
     HYBRID.cues = cues;
-    HYBRID.forKey = key;
+    HYBRID.forKey = LOCAL.videoKey;
     HYBRID.heard = {};
+    HYBRID.missed = {};
     HYBRID.tries = {};
     return cues;
   }
@@ -1060,35 +1023,23 @@
    * Listen again where YouTube censored a word, then show the YouTube text timed by the local model.
    * Cheap when no markers are present: one track fetch and an alignment, no audio round trips.
    */
-  function requestRecoveryWindow(startMs, endMs) {
-    return new Promise(function (resolve) {
-      const timeout = setTimeout(function () { resolve(null); }, 10000);
-      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-window', startMs: startMs,
-        endMs: endMs, session: LOCAL.session, videoKey: LOCAL.videoKey }, function (x) {
-        const error = chrome.runtime.lastError;
-        clearTimeout(timeout);
-        resolve(error ? { error: error.message } : x);
-      });
-    });
-  }
-
-  const RECOVERY_LOOKAHEAD_MS = 60000;
-
   async function hybridPass() {
     if (H == null) { HYBRID.note = 'no-module'; return; }
-    // All waits are bounded. Keep one pass in flight rather than relaunching an inference job
-    // while an older window is still waiting to answer.
-    if (HYBRID.busy) return;
+    // a pass that never finished (a bridge reply that never came back) must not block every later
+    // pass: age it out instead of trusting the flag forever
+    if (HYBRID.busy) {
+      if (Date.now() - HYBRID.busySince < 8000) return;
+      HYBRID.busy = false;
+      HYBRID.note = (HYBRID.note || '') + ' stale-pass';
+    }
     if (!state.style) return;
     if (!state.video && !livePlayMs()) return;
     if (HYBRID.lastRun && Date.now() - HYBRID.lastRun < 1500) return;
     HYBRID.lastRun = Date.now();
     HYBRID.busy = true;
-    const key = LOCAL.videoKey;
-    const session = LOCAL.session;
+    HYBRID.busySince = Date.now();
     try {
       const cues = await hybridCues();
-      if (key !== LOCAL.videoKey || session !== LOCAL.session) return;
       if (!cues) {
         // No captions: hand the display back to the model transcript. The hybrid cues must go too,
         // otherwise captionsDriving() keeps the engine in buffer-only mode and nothing is transcribed.
@@ -1122,62 +1073,83 @@
       if (state.style.recoverSwears === false) return;
       const wins = H.recoveryWindows(toks, { padMs: 300, minMs: 1500, maxMs: 6000 });
       const engineStatusValue = await withTimeout(new Promise(function (resolve) {
-        chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status', videoKey: key }, function (x) {
+        chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status' }, function (x) {
           void chrome.runtime.lastError;
           resolve(x || null);
         });
       }), 1200, null);
-      if (key !== LOCAL.videoKey || session !== LOCAL.session) return;
-      HYBRID.ringSegments = (engineStatusValue && engineStatusValue.ringSegments) || 0;
-      HYBRID.engine = (engineStatusValue && engineStatusValue.engine) || '';
-      // The marker itself must have been captured, not just the first anchor in a padded window.
-      // A reply containing only nearby words must never retire the marker as a success.
-      const newest = livePlayMs();
-      const recorded = Math.min(newest, (engineStatusValue && engineStatusValue.heardMs) || 0);
-      const pending = wins.filter(function (w) {
-        const first = toks[w.tokenIndex];
-        const marker = toks[w.tokenIndex + w.markerCount - 1];
-        const attempt = HYBRID.tries[w.tokenIndex];
-        return !HYBRID.heard[w.tokenIndex] && (!attempt ||
-          (attempt.count < 8 && Date.now() >= attempt.retryAt)) &&
-          w.end >= newest - 150000 && (marker.end <= recorded ||
-            (LOCAL.prefetchReady === key && first.start <= newest + RECOVERY_LOOKAHEAD_MS));
-      }).sort(function (a, b) {
-        const aPast = toks[a.tokenIndex + a.markerCount - 1].end < newest;
-        const bPast = toks[b.tokenIndex + b.markerCount - 1].end < newest;
-        if (aPast !== bPast) return aPast ? 1 : -1;
-        // A large horizon is useful only if the next swear is processed before distant ones.
-        const delta = toks[a.tokenIndex].start - toks[b.tokenIndex].start;
-        return (aPast ? -delta : delta) || a.tokenIndex - b.tokenIndex;
-      });
-      const w = pending[0];
-      if (w) {
-        const attempt = HYBRID.tries[w.tokenIndex] || { count: 0, retryAt: 0 };
-        let res = await requestRecoveryWindow(Math.max(0, w.start - (attempt.narrow ? 1000 : 0)),
-          w.end + (attempt.narrow ? 1000 : 0));
-        if (key !== LOCAL.videoKey || session !== LOCAL.session) return;
-        let replacement = H.confirmRecovery(w, res, attempt.narrow, C.isNsfwWord);
-        let readSpeech = !!(res && !res.error);
-        if (!replacement.length && readSpeech && !attempt.narrow) {
-          attempt.narrow = res;
-          res = await requestRecoveryWindow(Math.max(0, w.start - 1000), w.end + 1000);
-          if (key !== LOCAL.videoKey || session !== LOCAL.session) return;
-          replacement = H.confirmRecovery(w, res, attempt.narrow, C.isNsfwWord);
-        }
-        readSpeech = readSpeech || !!(res && !res.error);
-        HYBRID.lastProbe = { leadMs: toks[w.tokenIndex].start - newest, source: (res && res.source) || '',
-          recovered: !!replacement.length };
-        if (res && res.engine) HYBRID.engine = res.engine;
-        if (replacement.length) {
-          HYBRID.heard[w.tokenIndex] = { replacement: replacement };
+      // What has been spoken is decided by the playhead; the engine's recorded position is a second
+      // opinion for when its blobs are ahead of the element. Whichever is further along wins.
+      const playMs = livePlayMs();
+      const heardMs = Math.round((engineStatusValue && engineStatusValue.heardMs) || 0);
+      const newest = Math.max(0, Math.max(playMs, heardMs) - 300);
+      if (newest < 1500) {
+        HYBRID.note += ' too-early';
+        return;
+      }
+      // Work backwards from the playhead: those are the markers the audio buffer certainly still holds.
+      // A marker that fails keeps a retry count instead of being written off on its first attempt.
+      const bufferMs = 150000;
+      const pending = wins
+        .filter(function (w) {
+          if (HYBRID.heard[w.tokenIndex]) return false;
+          if ((HYBRID.tries[w.tokenIndex] || 0) >= 8) return false;
+          // Option 3 of the fallback: the marker itself only has to have been heard. The window may
+          // run past the playhead, in which case the engine clamps it to the audio it holds.
+          return w.start <= newest;
+        })
+        .sort(function (a, b) { return b.end - a.end; });
+
+      let budget = 4;
+      for (const w of pending) {
+        if (budget <= 0) break;
+        if (w.end < newest - bufferMs) { HYBRID.missed[w.tokenIndex] = true; continue; }  // older than the buffer
+        budget--;
+        const res = await new Promise(function (resolve) {
+          chrome.runtime.sendMessage(
+            { source: 'wp-content', type: 'wp:whisper-window', startMs: w.start, endMs: w.end, session: LOCAL.session },
+            function (x) { void chrome.runtime.lastError; resolve(x); }
+          );
+          // a reply that never arrives must not hang the pass
+          setTimeout(function () { resolve(null); }, 6000);
+        });
+        if (res && res.words && res.words.length) {
+          HYBRID.heard[w.tokenIndex] = res.words;
           HYBRID.okCount = (HYBRID.okCount || 0) + 1;
-          HYBRID.lastWinError = '';
         } else {
-          const why = (res && (res.error || 'unconfirmed speech')) || 'no-reply';
-          if (readSpeech) attempt.count++;
-          attempt.retryAt = Date.now() + 4500;
-          HYBRID.tries[w.tokenIndex] = attempt;
+          const why = (res && (res.error || 'empty')) || 'no-reply';
+          // Timing accidents and a not-yet-ready engine are not the marker's fault: those passes must
+          // not spend one of its attempts, or the marker is written off before the model is available.
+          const tolerable = why.indexOf('outside the audio buffer') !== -1 ||
+            why.indexOf('engine') !== -1 || why === 'no-reply' || why === 'empty';
+          if (!tolerable) {
+            HYBRID.tries[w.tokenIndex] = (HYBRID.tries[w.tokenIndex] || 0) + 1;
+          }
           HYBRID.lastWinError = why + ' @' + w.start + 'ms';
+        }
+      }
+      /* Last resort. A marker is on screen and nothing has ever come back, so stop relying on anchor
+         geometry: ask for a wide slice around that marker - the model can hear a word in six seconds
+         even when it missed it in one and a half - and take what comes back. */
+      HYBRID.attempts = (HYBRID.attempts || 0) + (pending.length ? 1 : 0);
+      if (!HYBRID.okCount && pending.length && HYBRID.attempts % 3 === 0) {
+        const near = pending.filter(function (w) { return w.end >= newest - 40000; }).slice(-1)[0];
+        if (near) {
+          try {
+            const res = await withTimeout(new Promise(function (resolve) {
+              chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-window',
+                startMs: Math.max(0, Math.round(near.start - 2500)), endMs: Math.round(near.end + 2500),
+                session: LOCAL.session }, function (x) { void chrome.runtime.lastError; resolve(x); });
+              setTimeout(function () { resolve(null); }, 8000);
+            }), 8500, null);
+            if (res && res.words && res.words.length) {
+              HYBRID.heard[near.tokenIndex] = res.words;
+              HYBRID.okCount = 1;
+              HYBRID.note += ' wide-ok';
+            } else {
+              HYBRID.note += ' wide:' + String((res && (res.error || 'empty')) || 'no-reply').slice(0, 40);
+            }
+          } catch (e) { HYBRID.note += ' wide-threw'; }
         }
       }
 
@@ -1188,23 +1160,11 @@
       LOCAL.hybridCues = H.toCuesByLine(merged);
       LOCAL.hybridKey = LOCAL.videoKey;
       renderHybrid();
-      breadcrumb();
     } catch (e) {
       HYBRID.note = 'err:' + String((e && e.message) || e).slice(0, 60);
     } finally {
       HYBRID.busy = false;
     }
-  }
-
-  /**
-   * Is the caption track driving what is on screen?
-   *
-   * When it is, the engine only has to keep the audio (so a censored word can be listened to again) and
-   * does not need to transcribe - which is the whole GPU saving of the hybrid mode.
-   */
-  function captionsDriving() {
-    return !!(LOCAL.hybridCues && LOCAL.hybridKey === LOCAL.videoKey && state.captionLines && state.cues &&
-      state.cues.length);
   }
 
   /** Show the YouTube-timed transcript, which is the caption timing plus any recovered words. */
@@ -1224,7 +1184,7 @@
     LOCAL.hybridSig = sig;
     state.rawCues = LOCAL.hybridCues;
     state.captionLines = true;      // these line breaks are YouTube's, keep them
-    applyTextOptions(true);
+    applyTextOptions();
     // WordPunch is drawing the captions, so the player's own track is turned off rather than left
     // running invisibly underneath
     if (!state.style || state.style.localCaptions !== false) setNativeCaptionsOff();
@@ -1302,9 +1262,19 @@
     LOCAL.segmentMs = 2000;
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
 
-    function sendBlob(blob, anchor) {
+    /**
+   * Is the caption track driving what is on screen?
+   *
+   * When it is, the engine only has to keep the audio (so a censored word can be listened to again) and
+   * does not need to transcribe - which is the whole GPU saving of the hybrid mode.
+   */
+  function captionsDriving() {
+    return !!(LOCAL.hybridCues && LOCAL.hybridKey === LOCAL.videoKey && state.captionLines && state.cues &&
+      state.cues.length);
+  }
+
+  function sendBlob(blob, anchor) {
       blob.arrayBuffer().then(function (buf) {
-        if (!LOCAL.on || anchor.session !== LOCAL.session || anchor.videoKey !== LOCAL.videoKey) return;
         const bytes = new Uint8Array(buf);
         let bin = '';
         const CHUNK = 0x8000;
@@ -1317,7 +1287,6 @@
           source: 'wp-content',
           type: 'wp:whisper-blob',
           b64: btoa(bin),
-          videoKey: anchor.videoKey,
           // The media clock is the truth: the words this segment contains span exactly
           // startMediaMs -> endMediaMs of the video, whatever the playback rate did in between.
           startMediaMs: anchor.startMediaMs,
@@ -1336,8 +1305,6 @@
       LOCAL.wantSeg = false;
       const rec = new MediaRecorder(new MediaStream(LOCAL.stream.getAudioTracks()), { mimeType: mime, audioBitsPerSecond: 32000 });
       const anchor = {
-        videoKey: LOCAL.videoKey,
-        session: LOCAL.session,
         startMediaMs: Math.round((video.currentTime || 0) * 1000),
         startWallMs: performance.now(),
         rate: video.playbackRate || 1,
@@ -1484,9 +1451,9 @@
    * yet, a wide glyph. Here the actual line tells us how many rows it needs, so the cue is trimmed to the
    * words that fit and the remainder becomes the next cue, starting at its own word's time.
    */
-  function forceSplitCue(cue, line) {
-    const idx = state.cues ? state.cues.indexOf(cue) : -1;
-    if (idx < 0 || !cue.words || cue.words.length < 2 || !line) return false;
+  function forceSplitCue(idx, line) {
+    const cue = state.cues && state.cues[idx];
+    if (!cue || !cue.words || cue.words.length < 2 || !line) return;
     const keep = [];
     let off = [];
     const words = cue.words.slice();
@@ -1513,7 +1480,7 @@
       }
     }
     } finally { probe.remove(); }
-    if (!keep.length || !off.length) return false;
+    if (!keep.length || !off.length) return;
     const first = Object.assign({}, cue);
     first.words = keep;
     first.text = keep.map(C.wordText).join(' ');
@@ -1526,7 +1493,10 @@
     state.cues.splice(idx, 1, first, rest);
     state.timeline = new C.Timeline(state.cues);
     state.wordLevel = C.Timeline.wordLevel(state.cues);
-    return true;
+    state.cueIndex = -1;
+    state.wordIndex = -2;
+    clearCue();
+    renderCue(idx);
   }
 
   function widthSig() {
@@ -1593,9 +1563,7 @@
     return C.splitCuesToWidth(cues, measureCached, limit);
   }
 
-  function applyTextOptions(preserveVisibleRows) {
-    const previous = state.timeline;
-    const previousIndex = state.cueIndex;
+  function applyTextOptions() {
     let cues = C.applyTextOptions(state.rawCues || [], !!state.style.showSoundTags);
     // YouTube already breaks its captions into lines. Splitting those again at capitals leaves the
     // first word stranded on its own line and pushes the rest onto the next one.
@@ -1609,18 +1577,8 @@
     state.cues = cues;
     state.timeline = cues.length ? new C.Timeline(cues) : null;
     state.wordLevel = C.Timeline.wordLevel(cues);
-    // Enriching a future caption must not tear down the word currently being spoken.
-    if (preserveVisibleRows === true && previous && previousIndex >= 0 && state.block && state.timeline && state.video) {
-      const lead = Math.max(0, Math.min(600, Math.round(C.syncLead(state.style) * 0.5)));
-      const next = state.timeline.indexAt(state.video.currentTime * 1000 + lead);
-      const lines = state.style.linesShown;
-      const hide = !!state.style.hideUpcoming;
-      if (next >= 0 && JSON.stringify(C.windowRows(previous.cues, previousIndex, lines, hide)) ===
-          JSON.stringify(C.windowRows(state.timeline.cues, next, lines, hide))) {
-        state.cueIndex = next;
-        return;
-      }
-    }
+    state.cueIndex = -1;
+    state.wordIndex = -2;
     clearCue();
     if (state.timeline && state.video) {
       const idx = state.timeline.indexAt(state.video.currentTime * 1000);

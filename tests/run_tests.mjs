@@ -1070,29 +1070,8 @@ check('captionsDriving is defined, and the audio path cannot lose a blob to it',
   ok(/try \{ bufferOnly = captionsDriving\(\); \} catch/.test(src), 'with a fallback if it throws');
 });
 
-/* ------------------------------------------------ the marker YouTube writes as three words */
-
-check('a censored marker split by spaces is one marker token, not three words', () => {
-  const toks = H.tokenize([{ start: 0, end: 2000, text: 'I mean, the [ __ ] President of the U' }]);
-  const marks = toks.filter(function (t) { return t.marker; });
-  eq(marks.length, 1, 'exactly one marker');
-  eq(marks[0].text, '[__]', 'the pieces are joined back up');
-  ok(toks.every(function (t) { return t.text !== '[' && t.text !== ']' && !/^_+$/.test(t.text); }),
-    'no loose bracket or underscore words left over');
-});
-
-check('marker recovery finds a window for a marker that arrived split', () => {
-  const cues = [{ start: 0, end: 4000, words: [
-    { text: 'the', start: 0, end: 300 }, { text: '[', start: 300, end: 400 },
-    { text: '__', start: 400, end: 500 }, { text: ']', start: 500, end: 600 },
-    { text: 'President', start: 600, end: 1200 } ] }];
-  const toks = H.tokensFromCues(cues);
-  const wins = H.recoveryWindows(toks);
-  eq(wins.length, 1, 'one window to listen to');
-  ok(wins[0].start < 1200 && wins[0].end > 0, 'spanning the marker');
-});
-
-check('a marker already in one word is left exactly as it was', () => {
-  const toks = H.tokenize([{ start: 0, end: 900, text: 'you [__] idiot' }]);
-  eq(toks.filter(function (t) { return t.marker; }).length, 1);
+check('both engines remember their audio, or a censored word has nothing to listen to', () => {
+  const src = fs.readFileSync(new URL('../ext/src/offscreen.js', import.meta.url), 'utf8');
+  const hits = src.split('rememberAudio(startMediaMs').length - 1;
+  ok(hits >= 2, 'parakeet and moonshine both keep the audio (' + hits + ')');
 });

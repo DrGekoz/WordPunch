@@ -33,7 +33,6 @@ let parakeetModel = null;
 let streamer = null;
 let moonshinePromise = null;
 let moonshinePipe = null;
-let parakeetFailure = null;
 let busy = false;
 let lastRms = 0;
 let batches = 0;
@@ -47,15 +46,13 @@ let streamSeen = 0;            // how many of those words have already been emit
 let streamMediaStart = null;   // media time where the current stream began
 // recent audio, kept so a stretch can be listened to again (censored-word recovery needs a window)
 const RING_MS = 180000;
-const ring = [];              // [{videoKey, startMs, endMs, pcm}], oldest captured first
-let prefetchKey = null;
+const ring = [];              // [{startMs, pcm}] oldest first, contiguous where possible   // {pct, loaded, total, file, error} for the settings-panel progress bar
 
 function post(msg) {
   chrome.runtime.sendMessage(Object.assign({ source: 'wp-offscreen' }, msg)).catch(function () {});
 }
 
 function loadParakeet() {
-  if (parakeetFailure) return Promise.reject(parakeetFailure);
   if (parakeetPromise) return parakeetPromise;
   parakeetPromise = fromHub(PARAKEET_KEY, {
     backend: 'webgpu',
@@ -106,7 +103,6 @@ function loadMoonshine() {
   if (moonshinePromise) return moonshinePromise;
   moonshinePromise = pipeline('automatic-speech-recognition', MOONSHINE_MODEL, {
     dtype: 'q8',
-    device: 'wasm',
     progress_callback: function (p) {
       if (p && p.status === 'progress' && p.total) {
         post({ type: 'wp:whisper-progress', file: p.file, pct: Math.round((p.loaded / p.total) * 100) });
@@ -163,9 +159,9 @@ function runExclusive(task) {
 }
 
 /** Remember a segment's audio so an arbitrary window can be re-transcribed later. */
-function rememberAudio(startMs, endMs, pcm, videoKey) {
-  if (!pcm || !pcm.length || endMs <= startMs) return;
-  ring.push({ videoKey: videoKey, startMs: startMs, endMs: endMs, pcm: pcm });
+function rememberAudio(startMs, pcm) {
+  if (!pcm || !pcm.length) return;
+  ring.push({ startMs: Math.round(startMs), pcm: pcm });
   let total = 0;
   for (const seg of ring) total += (seg.pcm.length / SAMPLE_RATE) * 1000;
   while (ring.length > 1 && total > RING_MS) {
@@ -174,32 +170,31 @@ function rememberAudio(startMs, endMs, pcm, videoKey) {
   }
 }
 
-/** Slice in media time, but send PCM at its captured speech speed. */
-function sliceAudio(from, to, videoKey) {
-  if (to <= from || to - from > 15000) return null;
-  const parts = ring.filter(function (seg) { return seg.videoKey === videoKey && seg.endMs > from && seg.startMs < to; });
-  if (!parts.length) return null;
-  const startMs = Math.max(from, Math.min(...parts.map(seg => seg.startMs)));
-  const endMs = Math.min(to, Math.max(...parts.map(seg => seg.endMs)));
-  // Use the newest segment's playback rate. Rate changes inside this window are mapped to the
-  // same output clock, so a seek, gap or 2x recording cannot shift speech to an unrelated word.
-  const latest = parts[parts.length - 1];
-  const samplesPerMs = latest.pcm.length / (latest.endMs - latest.startMs);
-  const pcm = new Float32Array(Math.round((endMs - startMs) * samplesPerMs));
-  const present = new Uint8Array(pcm.length);
+/** The recorded audio covering [startMs, endMs), or null when it is no longer buffered. */
+function sliceAudio(startMs, endMs) {
+  const from = Math.round(startMs);
+  const to = Math.round(endMs);
+  if (to <= from) return null;
+  const parts = [];
   let written = 0;
-  for (const seg of parts) {
-    const fromSample = Math.max(0, Math.round((seg.startMs - startMs) * samplesPerMs));
-    const toSample = Math.min(pcm.length, Math.round((seg.endMs - startMs) * samplesPerMs));
-    const ratio = seg.pcm.length / (seg.endMs - seg.startMs);
-    for (let i = fromSample; i < toSample; i++) {
-      const src = Math.min(seg.pcm.length - 1, Math.max(0, Math.floor((startMs - seg.startMs + i / samplesPerMs) * ratio)));
-      pcm[i] = seg.pcm[src];
-      if (!present[i]) { present[i] = 1; written++; }
-    }
+  const want = Math.ceil(((to - from) / 1000) * SAMPLE_RATE);
+  const out = new Float32Array(want);
+  for (const seg of ring) {
+    const segStart = seg.startMs;
+    const segEnd = seg.startMs + (seg.pcm.length / SAMPLE_RATE) * 1000;
+    if (segEnd <= from || segStart >= to) continue;
+    const a = Math.max(from, segStart);
+    const b = Math.min(to, segEnd);
+    const i0 = Math.round(((a - segStart) / 1000) * SAMPLE_RATE);
+    const i1 = Math.round(((b - segStart) / 1000) * SAMPLE_RATE);
+    const chunk = seg.pcm.subarray(Math.max(0, i0), Math.min(seg.pcm.length, i1));
+    const at = Math.round(((a - from) / 1000) * SAMPLE_RATE);
+    out.set(chunk, Math.min(at, out.length - chunk.length > 0 ? at : Math.max(0, out.length - chunk.length)));
+    written += chunk.length;
   }
-  const coveredMs = Math.round(written / samplesPerMs);
-  return coveredMs >= 250 ? { pcm: pcm, startMs: startMs, endMs: endMs, coveredMs: coveredMs } : null;
+  if (!written) return null;
+  parts.push(written);
+  return { pcm: out, coveredMs: Math.round((written / SAMPLE_RATE) * 1000) };
 }
 
 /** Both engines report words as {text, timestamp:[startS, endS]}; make them cue-shaped. */
@@ -228,7 +223,7 @@ function normWords(words, startMediaMs, spanMediaMs, windowMs) {
       const v = typeof ts[0] === 'number' ? ts[0] : (typeof w.start_time === 'number' ? w.start_time : (typeof w.start === 'number' ? w.start : null));
       if (typeof v === 'number') raw.push(v);
     }
-    const spanSec = windowMs > 0 ? windowMs / 1000 : span / 1000;
+    const spanSec = span > 0 ? span / 1000 : 0;
     const peak = raw.length ? Math.max.apply(null, raw) : 0;
     if (spanSec && peak > spanSec * 1.8) unit = 0.001;    // they were milliseconds
   }
@@ -272,87 +267,91 @@ function normWords(words, startMediaMs, spanMediaMs, windowMs) {
 }
 
 
-/** Run one speech job. Moonshine tiny returns only {text}, not timestamp chunks. */
-async function transcribePcm(pcm) {
-  if (parakeetModel && !parakeetFailure) {
-    try {
-      const result = await parakeetModel.transcribe(pcm, SAMPLE_RATE, { returnTimestamps: true });
-      const words = (result && result.words) || [];
-      const text = String((result && result.utterance_text) || '').trim();
-      if (words.length || text) {
-        return { engine: 'parakeet', text: text, words: words.length ? words : [{ text: text }] };
-      }
-    } catch (err) {
-      const error = String(err && err.message || err);
-      if (/webgpu|storage buffers?|shader|device (?:lost|destroyed)/i.test(error)) {
-        // Session construction can succeed while the first real GPU dispatch fails. Retire that
-        // session for this document, rather than selecting the broken engine for every window.
-        parakeetFailure = err;
-        engineName = 'moonshine';
-        backendName = 'moonshine/wasm';
-        post({ type: 'wp:whisper-error', error: 'parakeet/webgpu: ' + error });
-      }
-    }
-  }
-  const pipe = moonshinePipe || await loadMoonshine();
-  // The vendored pipeline caps generation by whole seconds; a partial slice under a second
-  // would otherwise get zero tokens. Text-only words are placed inside the decoded window.
-  const maxTokens = Math.max(8, Math.ceil(pcm.length / SAMPLE_RATE) * 6);
-  const out = await pipe(pcm, { max_new_tokens: maxTokens });
-  const text = String((out && out.text) || '').trim();
-  return { engine: 'moonshine', text: text, words: text.split(/\s+/).filter(Boolean).map(function (word) {
-    return { text: word };
-  }) };
+/** Transcribe one stretch of already-recorded audio, for censored-word recovery. */
+/**
+ * Transcribe a buffer with whichever engine is loaded.
+ *
+ * Parakeet exposes .transcribe(pcm, rate, opts); Moonshine is a callable pipeline. Calling .transcribe
+ * on the Moonshine fallback threw a TypeError, which surfaced as "no words" and made the tab give up on
+ * that marker - so both shapes go through here.
+ */
+async function transcribePcm(pcm, sampleRate, opts) {
+  const useParakeet = !!parakeetModel;
+  const engine = parakeetModel || moonshinePipe;
+  if (!engine) throw new Error('engine not loaded');
+  if (useParakeet) return engine.transcribe(pcm, sampleRate, opts || { returnTimestamps: true });
+  const out = await engine(pcm, { chunk_length_s: 20, stride_length_s: 3, return_timestamps: 'word' });
+  return { chunks: (out && out.chunks) || [] };
 }
 
 async function handleWindow(msg) {
-  const startMs = Math.round(msg.startMs || 0);
-  const endMs = Math.round(msg.endMs || 0);
+  let startMs = Math.round(msg.startMs || 0);
+  let endMs = Math.round(msg.endMs || 0);
+  // clamp to what is actually buffered: a window that starts a little early should still be usable
+  if (ring.length) {
+    const first = ring[0].startMs;
+    const lastSeg = ring[ring.length - 1];
+    const last = lastSeg.startMs + (lastSeg.pcm.length / SAMPLE_RATE) * 1000;
+    startMs = Math.max(startMs, Math.round(first) + 20);
+    endMs = Math.min(endMs, Math.round(last) - 20);
+    if (endMs - startMs < 250) {
+      throw new Error('window ' + Math.round(msg.startMs || 0) + '-' + Math.round(msg.endMs || 0) +
+                      ' is outside the audio buffer (have ' + Math.round(first) + '-' + Math.round(last) + ')');
+    }
+  }
   // Look-ahead first: the audio for a marker can be decoded from the stream before playback reaches
   // it, which is the difference between hearing the swear and hearing it too late to help.
   let ahead = null;
   try {
-    if (prefetchKey === msg.videoKey) ahead = await Promise.race([
+    ahead = await Promise.race([
       Prefetch.probe(startMs, endMs),
       new Promise(function (r) { setTimeout(function () { r(null); }, 2500); })
     ]);
   } catch (e) { ahead = null; }
-  if (ahead && ahead.length && prefetchKey === msg.videoKey) {
+  if (ahead && ahead.length) {
     try {
       const resAhead = await runExclusive(function () {
-        return transcribePcm(ahead);
+        return transcribePcm(ahead, SAMPLE_RATE, { returnTimestamps: true });
       });
-      const wordsAhead = normWords(resAhead.words, startMs,
+      const wordsAhead = normWords((resAhead && (resAhead.words || resAhead.chunks)) || [], startMs,
         endMs - startMs, endMs - startMs);
       if (wordsAhead.length) {
-        return { words: wordsAhead, source: 'ahead', engine: resAhead.engine, startMs: startMs, endMs: endMs };
+        return { words: wordsAhead, source: 'ahead', engine: (parakeetModel ? 'parakeet' : 'moonshine') };
       }
     } catch (e) { /* fall through to the buffer */ }
   }
 
-  const slice = sliceAudio(startMs, endMs, msg.videoKey);
+  const slice = sliceAudio(startMs, endMs);
   if (!slice) {
     return { words: [], error: 'outside the audio buffer', retryable: true };
   }
-  // Both engines are warmed by whisper-load; do not hold the recording or block a recovery reply
-  // waiting for a cold WebGPU download when the WASM fallback can answer.
+  // The good model may still be loading when the first censored word arrives. Wait for it briefly -
+  // Moonshine tiny is a stopgap and does not reliably catch a single short swear in 1.5 s of audio.
+  if (!parakeetModel && parakeetPromise) {
+    await Promise.race([
+      parakeetPromise.catch(function () { return null; }),
+      new Promise(function (r) { setTimeout(r, 8000); })
+    ]);
+  }
+  if (!parakeetModel && !parakeetPromise) {
+    try { await loadParakeet(); } catch (e) { /* fall through to whatever else is loaded */ }
+  }
   let res = null;
   try {
     res = await runExclusive(function () {
-      return transcribePcm(slice.pcm);
+      return transcribePcm(slice.pcm, SAMPLE_RATE, { returnTimestamps: true });
     });
   } catch (e) {
     return { words: [], error: 'engine: ' + String((e && e.message) || e), retryable: true };
   }
-  const words = normWords(res.words, slice.startMs, slice.endMs - slice.startMs,
-    slice.pcm.length * 1000 / SAMPLE_RATE);
+  const words = normWords((res && (res.words || res.chunks)) || [], startMs,
+    slice.coveredMs || (endMs - startMs), endMs - startMs);
   return {
-    startMs: slice.startMs,
-    endMs: slice.endMs,
+    startMs: startMs,
+    endMs: endMs,
     coveredMs: slice.coveredMs,
     words: words,
-    engine: res.engine,
-    text: res.text
+    text: (res && res.utterance_text) || ''
   };
 }
 
@@ -378,19 +377,46 @@ async function handleBlob(msg) {
     return;
   }
 
-  // Hybrid capture is a recording path, not an inference job. Keep the audio even when both
-  // engines are still loading or another job is using the inference queue.
-  rememberAudio(startMediaMs, startMediaMs + spanMediaMs, pcm, msg.videoKey);
-  heardMs = startMediaMs + spanMediaMs;
-  if (msg.bufferOnly) return;
-
+  let words = [];
   const t1 = performance.now();
-  const result = await runExclusive(function () { return transcribePcm(pcm); });
-  const words = normWords(result.words, startMediaMs, spanMediaMs, durMs);
-  engineName = result.engine;
-  backendName = result.engine === 'parakeet' ? 'parakeet/webgpu' : 'moonshine/wasm';
+
+  if (parakeetModel) {
+    // Streaming first: it carries decoder state between segments so words split across a segment
+    // boundary are still joined. transcribe() takes over if the streaming helper returns nothing,
+    // and either way there is a single-cue fallback so text is never dropped.
+    let got = null;
+    // Transcribe each segment on its own. The streaming helper hands back a cumulative transcript
+    // (chunkWords vs words) and, fed 2 s of audio, it splits words at the chunk edges; transcribing
+    // the segment directly keeps one word list per segment and no risk of re-emitting old text.
+    if (!got || !got.length) {
+      rememberAudio(startMediaMs, pcm);
+      if (!msg.bufferOnly) {
+        const res = await runExclusive(function () {
+          return parakeetModel.transcribe(pcm, SAMPLE_RATE, { returnTimestamps: true });
+        });
+        got = normWords(res && res.words, startMediaMs, spanMediaMs, wallMs);
+        if (!got.length && res && res.utterance_text) {
+          got = [{ text: String(res.utterance_text).trim(), start: startMediaMs, end: startMediaMs + spanMediaMs }];
+        }
+      }
+      // bufferOnly: the caption track is supplying the words, so this audio is kept only so a censored
+      // word can be listened to again. Nothing is transcribed here, which is the whole GPU saving.
+    }
+    words = got;
+    engineName = 'parakeet';
+    backendName = 'parakeet/webgpu';
+  } else {
+    // Parakeet is still downloading: Moonshine keeps the words coming in the meantime.
+    const pipe = moonshinePipe || await loadMoonshine();
+    rememberAudio(startMediaMs, pcm);         // without this an early censored word has no audio to revisit
+    const out = await pipe(pcm, { chunk_length_s: 20, stride_length_s: 3, return_timestamps: 'word' });
+    words = normWords(out && out.chunks, startMediaMs, spanMediaMs, wallMs);
+    engineName = 'moonshine';
+    backendName = 'moonshine-tiny';
+  }
 
   const costMs = Math.round(performance.now() - t1);
+  heardMs = offsetMs + durMs;
   if (words.length) {
     for (const w of words) pending.push(w);
     if (pending.length > 4000) pending.splice(0, pending.length - 4000);
@@ -423,9 +449,7 @@ chrome.storage.local.get(['wp:modelWarm'], function (got) {
 });
 
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
-  // runtime messages can reach both the worker and this already-open document. Only the
-  // worker's relay should start an offscreen job, otherwise requests race and run twice.
-  if (!msg || msg.source !== 'wp-content' || !msg.relayed) return;
+  if (!msg || msg.source !== 'wp-content') return;
 
   if (msg.type === 'wp:whisper-window') {
     // the tab waits for this one: recovery needs the words before it can finish the transcript
@@ -445,19 +469,17 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   }
 
   if (msg.type === 'wp:whisper-status') {
-    const samples = msg.videoKey ? ring.filter(seg => seg.videoKey === msg.videoKey) : ring;
     respond({
       engine: engineName || 'none',
       download: download,
-      parakeetReady: !!parakeetModel && !parakeetFailure,
-      parakeetError: parakeetFailure ? String(parakeetFailure.message || parakeetFailure) : '',
+      parakeetReady: !!parakeetModel,
       moonshineReady: !!moonshinePipe,
       busy: busy,
       batches: batches,
-      ringMs: Math.round(samples.reduce((a, seg) => a + (seg.pcm.length / SAMPLE_RATE) * 1000, 0)),
-      ringSegments: samples.length,
+      ringMs: Math.round(ring.reduce((a, seg) => a + (seg.pcm.length / SAMPLE_RATE) * 1000, 0)),
+      ringSegments: ring.length,
       rms: Math.round(lastRms * 10000) / 10000,
-      heardMs: msg.videoKey ? (samples.length ? samples[samples.length - 1].endMs : 0) : heardMs
+      heardMs: heardMs
     });
     return true;
   }
@@ -465,7 +487,6 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   if (msg.type === 'wp:prefetch-set') {
     let ok = false;
     try { ok = Prefetch.setFormats((msg.formats || []), msg.url || ''); } catch (e) { ok = false; }
-    prefetchKey = ok ? msg.videoKey : null;
     respond({ ok: !!ok });
     return true;
   }
@@ -483,17 +504,14 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   }
 
   if (msg.type === 'wp:whisper-blob') {
-    if (busy && !msg.bufferOnly) { respond({ ok: false, busy: true }); return true; }
-    if (!msg.bufferOnly) busy = true;
-    handleBlob(msg).then(function () {
-      if (!msg.bufferOnly) busy = false;
-      respond({ ok: true });
-    }, function (e) {
-      if (!msg.bufferOnly) busy = false;
-      const error = String(e && e.message || e);
-      post({ type: 'wp:whisper-error', error: error });
-      respond({ ok: false, error: error });
-    });
+    if (busy) { respond({ ok: false, busy: true }); return true; }
+    busy = true;
+    handleBlob(msg).then(function () { busy = false; respond({ ok: true }); },
+      function (e) {
+        busy = false;
+        post({ type: 'wp:whisper-error', error: String(e && e.message || e) });
+        respond({ ok: false });
+      });
     return true;
   }
 
