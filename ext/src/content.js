@@ -7,7 +7,6 @@
   const C = globalThis.WordPunchCaptions;
   const F = globalThis.WordPunchFonts;
   const H = globalThis.WordPunchHybrid;
-  const EV = globalThis.WordPunchEvidence;
   const LOG = '[WordPunch]';
   const STYLE_KEY = 'wpStyle';
   const NO_CAPS_KEY = 'wpNoCaptions';
@@ -134,6 +133,60 @@
     if (state.root) state.root.classList.remove('wp-visible');
   }
 
+  /**
+   * Which words get the NSFW colour.
+   *
+   * Not "the words we restored": YouTube's automatic track only masks some swears - it will print
+   * "shit" and "bullshit" in plain sight while masking "fuck" - so a swear that was never censored
+   * would come out white. The vocabulary is the engine's own list plus the spellings that turn up in
+   * real captions ("fuckin", "fucken"), so the colour follows the word, not the repair.
+   */
+  const SWEAR_STEMS = ['fuck', 'motherfuck', 'shit', 'bullshit', 'bitch', 'cunt', 'asshole',
+    'arsehole', 'dickhead', 'twat', 'whore', 'wanker', 'bollock', 'cocksucker', 'clusterfuck'];
+  const SWEAR_WORDS = ['shit', 'shits', 'shitty', 'crap', 'ass', 'arse', 'asshole', 'assholes',
+    'bastard', 'bastards', 'prick', 'dick', 'dicks', 'pussy', 'slut', 'sluts', 'cock', 'cocks',
+    'cum', 'bugger', 'bellend', 'retard', 'retarded', 'moron', 'wank', 'wankers', 'arsewipe'];
+  let swearSet = null;
+
+  function swearVocabulary() {
+    if (swearSet) return swearSet;
+    swearSet = new Set(SWEAR_WORDS);
+    const allowed = (globalThis.UncensoredRules && globalThis.UncensoredRules.ALLOWED_WORDS) || [];
+    for (const word of allowed) {
+      const key = String(word || '').toLowerCase().replace(/[^a-z]/g, '');
+      if (key) swearSet.add(key);
+    }
+    return swearSet;
+  }
+
+  /** Is this word a censored slot? Brackets, underscores, optional spaces inside. No regex escapes. */
+  function isMarkerText(text) {
+    const t = String(text || '').trim();
+    if (t.length < 3 || t[0] !== '[' || t[t.length - 1] !== ']') return false;
+    const inner = t.slice(1, -1).trim();
+    return inner.length > 0 && /^_+$/.test(inner);
+  }
+
+  /** The engine's word for the marker at `startMs`, or null. 3 s is the widest a slot can drift. */
+  function wordNear(startMs) {
+    if (!NSFW.resolved.size) return null;
+    let best = null;
+    let bestGap = 3000;
+    NSFW.resolved.forEach(function (word, when) {
+      const gap = Math.abs(when - startMs);
+      if (gap < bestGap) { bestGap = gap; best = word; }
+    });
+    return best;
+  }
+
+  function isSwearWord(text) {
+    const key = String(text || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!key) return false;
+    if (swearVocabulary().has(key)) return true;
+    for (const stem of SWEAR_STEMS) if (key.indexOf(stem) === 0) return true;
+    return false;
+  }
+
   function buildLine(cue, isActive, anim) {
     const line = document.createElement('div');
     line.className = 'wp-line wp-mode-' + (anim || 'karaoke') + (isActive ? '' : ' wp-idle');
@@ -144,12 +197,21 @@
     const charSets = [];
     cue.words.forEach(function (w, i) {
       const span = document.createElement('span');
-      span.className = 'wp-w' + (w.tag ? ' wp-tag' : '') + (w.nsfw ? ' wp-nsfw' : '');
-      if (w.nsfw) span.style.color = state.style.nsfwHighlight || '#FF2D2D';
+      // A censored slot is filled here, at paint time, so it does not matter which of the caption paths
+      // built this cue: the engine's answers are keyed by the second a word was spoken, and the marker
+      // sitting at that second is the one that gets the word.
+      // Detect the slot from the text as well as the flag: the caption-path cues carry [_] without
+      // hybrid.js having stamped `marker` on them, and those are exactly the ones on screen.
+      const isMark = !!w.marker || isMarkerText(w.text);
+      const filled = isMark ? wordNear(w.start) : null;
+      const text = filled || w.text;
+      const hot = !!filled || w.nsfw || isSwearWord(text);
+      span.className = 'wp-w' + (w.tag ? ' wp-tag' : '') + (hot ? ' wp-nsfw' : '');
+      if (hot) span.style.color = state.style.nsfwHighlight || '#FF2D2D';
       const chars = [];
       if (isActive && anim === 'typewriter') {
         // one span per letter so the word can be typed out at its own pace
-        for (const ch of Array.from(w.text)) {
+        for (const ch of Array.from(text)) {
           const c = document.createElement('span');
           c.className = 'wp-c';
           c.textContent = ch;
@@ -157,7 +219,7 @@
           chars.push(c);
         }
       } else {
-        span.textContent = w.text;
+        span.textContent = text;
       }
       if (hide && i > 0) span.classList.add('wp-hid');
       if (isActive && anim === 'typewriter' && i === 0) span.classList.add('wp-typing');
@@ -220,6 +282,13 @@
     }
 
     root.appendChild(block);
+    // Claim the block immediately. The repair paths below return early, and when state.block was only
+    // assigned at the end those early returns left the block in the DOM with nobody owning it - so the
+    // next cue stacked on top and the previous caption stayed on screen underneath the new one.
+    if (state.block && state.block !== block && state.block.parentElement) {
+      state.block.parentElement.removeChild(state.block);
+    }
+    state.block = block;
     // last resort: a lone word wider than the row still has to fit
     for (const line of builtRows) fitLineToRow(line);
 
@@ -266,12 +335,17 @@
       else if (hide) el.classList.add('wp-hid');
       // every style highlights the current word with the accent colour; the motion comes on top
       el.classList.toggle('wp-cur', i === idx);
+      // The censored-word colour outranks the karaoke accent: a restored swear has to stay red on
+      // every frame, not just the frame it was painted on - this loop rewrites colour each tick, so
+      // without this a red word flashed back to white immediately.
+      const swear = el.classList.contains('wp-nsfw');
       if (i === idx) {
-        const nsfwColour = C.highlightColour(el.textContent, state.style);
+        const nsfwColour = swear ? (state.style.nsfwHighlight || '#FF2D2D') : C.highlightColour(el.textContent, state.style);
         if (nsfwColour) el.style.color = nsfwColour;
         else if (el.style.color) el.style.color = '';
       } else {
-        if (el.style.color) el.style.color = '';
+        if (swear) el.style.color = state.style.nsfwHighlight || '#FF2D2D';
+        else if (el.style.color) el.style.color = '';
         if (el.style.animationIterationCount) el.style.animationIterationCount = '';   // reset the replay count
       }
     }
@@ -436,7 +510,30 @@
     return !!(btn && btn.getAttribute('aria-pressed') === 'true');
   }
 
+
+  /**
+   * Keep YouTube's own caption box out of the way while WordPunch draws.
+   *
+   * Clicking the CC button alone loses the race: the player re-enables captions on its own (a new
+   * track, a seek, a settings sync), and then two renderers are visible at once. A stylesheet is the
+   * guarantee, and it hides the box without touching the caption data - the engine's DOM patcher and
+   * WordPunch's own track fetch both still read it.
+   */
+  const NATIVE_HIDE_ID = 'wp-native-captions-off';
+  function setNativeHidden(hidden) {
+    const existing = document.getElementById(NATIVE_HIDE_ID);
+    if (hidden && !existing) {
+      const style = document.createElement('style');
+      style.id = NATIVE_HIDE_ID;
+      style.textContent = '.ytp-caption-window-container{display:none!important}';
+      (document.head || document.documentElement).appendChild(style);
+    } else if (!hidden && existing) {
+      existing.remove();
+    }
+  }
+
   function setNativeCaptionsOff() {
+    setNativeHidden(true);
     if (!nativeCaptionsOn()) return false;
     const btn = document.querySelector('.ytp-subtitles-button');
     btn.click();
@@ -572,6 +669,9 @@
     const candidates = [];
     const json3 = await grab('json3');
     if (json3 && json3.trim()[0] === '{') {
+      // the censored-word engine reads the same track; keep the raw body so it can be handed over
+      HYBRID.json3Body = json3;
+      HYBRID.json3Video = videoKey();
       try {
         const cues = C.buildFromJson3(JSON.parse(json3));
         if (cues.length) candidates.push({ name: 'json3', cues: cues, score: timingScore(cues) });
@@ -586,7 +686,13 @@
     }
 
     if (!candidates.length) throw new Error('track fetch failed');
-    candidates.sort(function (a, b) { return b.score - a.score; });
+    candidates.sort(function (a, b) {
+      // json3 wins ties and more: it is the format the censored-word engine reads, so the words on
+      // screen and the words the engine fills come from one track, with one set of times, and a [_]
+      // slot survives parsing instead of being flattened away by the XML parser.
+      if (a.name !== b.name) return a.name === 'json3' ? -1 : 1;
+      return b.score - a.score;
+    });
     const best = candidates[0];
     state.trackSource = best.name + (best.score >= 0.99 ? ' (per-word)' : ' (estimated)');
     console.log(LOG + ' timing from ' + best.name + ', word-level score ' + best.score.toFixed(2));
@@ -778,8 +884,17 @@
     }, 1200);
   }
 
+  /**
+   * There is no second transcript any more.
+   *
+   * The local Parakeet/Moonshine pipeline used to build WordPunch's own word stream when "Local
+   * captions" was on. It has been replaced by the censored-word engine, which does not produce a
+   * transcript at all - it decorates YouTube's track, so it needs that track on screen to have
+   * anything to decorate. Keeping this false means the caption path always runs; the old switch no
+   * longer has a pipeline to choose between.
+   */
   function localWanted() {
-    return !!state.style.localCaptions || state.localForVideo === true;
+    return false;
   }
 
   /**
@@ -886,15 +1001,15 @@
         lastErr: HYBRID.lastWinError || '',
         audio: LOCAL.on ? 'on' : 'off',
         bufferOnly: (function () { try { return captionsDriving(); } catch (e) { return 'err'; } })(),
-        prefetch: LOCAL.prefetchFor === LOCAL.videoKey ? 'on' : 'off',
-        // what the evidence gate did with the last pass: printed from audio, corrected against a
-        // prior, filled from the context alone, or refused as impossible
-        gate: {
-          fromAudio: HYBRID.stats.filled || 0,
-          corrected: HYBRID.stats.corrected || 0,
-          fromContext: HYBRID.stats.ruleFilled || 0,
-          rejected: HYBRID.stats.rejected || 0,
-          contextOn: state.style ? state.style.recoverFromContext !== false : true
+        // the ported engine: how many words it has accepted, the last one, and whether it is listening
+        engine: {
+          words: NSFW.applied || 0,
+          last: NSFW.lastWord || '',
+          markers: (LOCAL.hybridCues || []).reduce(function (n, cue) {
+            return n + (cue.words || []).filter(function (w) { return w.marker; }).length;
+          }, 0),
+          listening: !!(globalThis.WordPunchNsfwEngine && globalThis.WordPunchNsfwEngine.audioOn()),
+          censored: !!(globalThis.WordPunchNsfwEngine && globalThis.WordPunchNsfwEngine.censored())
         },
         markers: state.cues ? state.cues.reduce(function (n, q) {
           return n + (q.words ? q.words.filter(function (w) { return w.marker; }).length : 0);
@@ -941,6 +1056,67 @@
   }
 
   const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, busySince: 0, lastRun: 0, note: '', lastWinError: '', stats: {} };
+
+  /**
+   * The censored-word engine's answers.
+   *
+   * The engine (a port of Uncensored) decides WHICH word fills a [_] slot and posts each accepted word
+   * with the second it was spoken. Store them by that second, then rewrite the marker sitting there so
+   * the renderer colours it like any other swear.
+   */
+  const NSFW = { resolved: new Map(), applied: 0, lastWord: '', timer: 0 };
+
+  /** Give each marker the word the engine heard at that moment. Idempotent, so it can be re-run. */
+  function mergeResolutions(tokens) {
+    if (!NSFW.resolved.size || !tokens || !tokens.length) return tokens;
+    const times = Array.from(NSFW.resolved.keys()).sort(function (a, b) { return a - b; });
+    const taken = new Set();
+    for (const t of tokens) {
+      if (!t.marker) continue;
+      let best = -1;
+      let bestGap = 3000;              // a marker never borrows a word from more than 3 s away
+      for (let i = 0; i < times.length; i++) {
+        if (taken.has(times[i])) continue;
+        const gap = Math.abs(times[i] - t.start);
+        if (gap < bestGap) { bestGap = gap; best = i; }
+      }
+      if (best < 0) continue;
+      const when = times[best];
+      const word = NSFW.resolved.get(when);
+      taken.add(when);
+      t.text = word;
+      t.marker = false;
+      t.nsfw = true;
+      t.recovered = true;
+      t.source = 'engine';
+    }
+    return tokens;
+  }
+
+  // One message per accepted word, straight from the engine's caption patcher.
+  window.addEventListener('message', function (event) {
+    const message = event && event.data;
+    if (!message || !message.uncensoredWhisperResolution) return;
+    let detail;
+    try {
+      detail = JSON.parse(message.uncensoredWhisperResolution);
+    } catch (e) {
+      return;
+    }
+    if (!detail || !detail.word) return;
+    const seconds = Number(detail.timeSeconds);
+    if (!isFinite(seconds) || seconds <= 0) return;
+    const key = Math.round(seconds * 1000);   // milliseconds, so it lines up with token.start
+    if (NSFW.resolved.get(key) === detail.word) return;
+    NSFW.resolved.set(key, detail.word);
+    NSFW.lastWord = detail.word;
+    NSFW.applied = NSFW.applied + 1;
+    HYBRID.note = (HYBRID.note || '') + ' engine:' + detail.word;
+    clearTimeout(NSFW.timer);
+    NSFW.timer = setTimeout(function () {
+      try { repaintWithResolutions(); } catch (e) { /* the next pass picks it up */ }
+    }, 120);
+  });
 
   /** Resolve with a fallback if the promise has not settled in time. A missing bridge reply must not latch. */
   function withTimeout(promise, ms, fallback) {
@@ -1016,6 +1192,10 @@
         body = await withTimeout(requestTimedtext(), 2500, null);
       }
       if (body) {
+        if (body.trim()[0] === '{') {
+          HYBRID.json3Body = body;
+          HYBRID.json3Video = videoKey();
+        }
         cues = body.trim()[0] === '{' ? C.buildFromJson3(JSON.parse(body)) : C.parseSrv3(body);
         HYBRID.note += ' captured:' + (cues ? cues.length : 0);
       }
@@ -1061,121 +1241,12 @@
         rebuildFromLocalWords();
         return;
       }
-      // the caption timing goes on screen before any recovery work, so a slow or failed window
-      // request can never stop the transcript from appearing
+      // The caption timing goes on screen first; the censored-word engine's answers are applied on top
+      // as they arrive (audio-capture.js posts them, and they are cached in NSFW.resolved).
       HYBRID.note = 'cues:' + cues.length;
-      // YouTube's own word times are the clock: the local model only fills in censored words, so the
-      // displayed timing is exactly the caption timing and cannot drift with what the model heard.
-      const toks = H.tokensFromCues(cues);
-      const merged0 = H.applyRecovered(toks, H.recoveryWindows(toks), HYBRID.heard, {
-        evidence: EV,
-        fillFromContext: state.style.recoverFromContext !== false
-      });
-      LOCAL.hybridCues = H.toCuesByLine(merged0);
-      LOCAL.hybridKey = LOCAL.videoKey;
-      renderHybrid();
-      startPrefetch();
-      // Load the speech model now rather than when the first censored word arrives: the download and
-      // WebGPU setup take long enough that the marker would otherwise be gone before it is ready.
-      if (!LOCAL.warmSent) {
-        LOCAL.warmSent = true;
-        chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-load' }, function () {
-          void chrome.runtime.lastError;
-        });
-      }
-      if (state.style.recoverSwears === false) return;
-      const wins = H.recoveryWindows(toks, { padMs: 300, minMs: 1500, maxMs: 6000 });
-      const engineStatusValue = await withTimeout(new Promise(function (resolve) {
-        chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status' }, function (x) {
-          void chrome.runtime.lastError;
-          resolve(x || null);
-        });
-      }), 1200, null);
-      // What has been spoken is decided by the playhead; the engine's recorded position is a second
-      // opinion for when its blobs are ahead of the element. Whichever is further along wins.
-      const playMs = livePlayMs();
-      const heardMs = Math.round((engineStatusValue && engineStatusValue.heardMs) || 0);
-      const newest = Math.max(0, Math.max(playMs, heardMs) - 300);
-      if (newest < 1500) {
-        HYBRID.note += ' too-early';
-        return;
-      }
-      // Work backwards from the playhead: those are the markers the audio buffer certainly still holds.
-      // A marker that fails keeps a retry count instead of being written off on its first attempt.
-      const bufferMs = 150000;
-      const pending = wins
-        .filter(function (w) {
-          if (HYBRID.heard[w.tokenIndex]) return false;
-          if ((HYBRID.tries[w.tokenIndex] || 0) >= 8) return false;
-          // Option 3 of the fallback: the marker itself only has to have been heard. The window may
-          // run past the playhead, in which case the engine clamps it to the audio it holds.
-          return w.start <= newest;
-        })
-        .sort(function (a, b) { return b.end - a.end; });
-
-      let budget = 4;
-      for (const w of pending) {
-        if (budget <= 0) break;
-        if (w.end < newest - bufferMs) { HYBRID.missed[w.tokenIndex] = true; continue; }  // older than the buffer
-        budget--;
-        const res = await new Promise(function (resolve) {
-          chrome.runtime.sendMessage(
-            { source: 'wp-content', type: 'wp:whisper-window', startMs: w.start, endMs: w.end, session: LOCAL.session },
-            function (x) { void chrome.runtime.lastError; resolve(x); }
-          );
-          // a reply that never arrives must not hang the pass
-          setTimeout(function () { resolve(null); }, 6000);
-        });
-        if (res && res.words && res.words.length) {
-          HYBRID.heard[w.tokenIndex] = res.words;
-          HYBRID.okCount = (HYBRID.okCount || 0) + 1;
-        } else {
-          const why = (res && (res.error || 'empty')) || 'no-reply';
-          // Timing accidents and a not-yet-ready engine are not the marker's fault: those passes must
-          // not spend one of its attempts, or the marker is written off before the model is available.
-          const tolerable = why.indexOf('outside the audio buffer') !== -1 ||
-            why.indexOf('engine') !== -1 || why === 'no-reply' || why === 'empty';
-          if (!tolerable) {
-            HYBRID.tries[w.tokenIndex] = (HYBRID.tries[w.tokenIndex] || 0) + 1;
-          }
-          HYBRID.lastWinError = why + ' @' + w.start + 'ms';
-        }
-      }
-      /* Last resort. A marker is on screen and nothing has ever come back, so stop relying on anchor
-         geometry: ask for a wide slice around that marker - the model can hear a word in six seconds
-         even when it missed it in one and a half - and take what comes back. */
-      HYBRID.attempts = (HYBRID.attempts || 0) + (pending.length ? 1 : 0);
-      if (!HYBRID.okCount && pending.length && HYBRID.attempts % 3 === 0) {
-        const near = pending.filter(function (w) { return w.end >= newest - 40000; }).slice(-1)[0];
-        if (near) {
-          try {
-            const res = await withTimeout(new Promise(function (resolve) {
-              chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-window',
-                startMs: Math.max(0, Math.round(near.start - 2500)), endMs: Math.round(near.end + 2500),
-                session: LOCAL.session }, function (x) { void chrome.runtime.lastError; resolve(x); });
-              setTimeout(function () { resolve(null); }, 8000);
-            }), 8500, null);
-            if (res && res.words && res.words.length) {
-              HYBRID.heard[near.tokenIndex] = res.words;
-              HYBRID.okCount = 1;
-              HYBRID.note += ' wide-ok';
-            } else {
-              HYBRID.note += ' wide:' + String((res && (res.error || 'empty')) || 'no-reply').slice(0, 40);
-            }
-          } catch (e) { HYBRID.note += ' wide-threw'; }
-        }
-      }
-
-      HYBRID.note = 'cues:' + cues.length + ' markers:' + wins.length + ' heard:' + Object.keys(HYBRID.heard).length +
-        (HYBRID.okCount ? ' ok:' + HYBRID.okCount : '') +
-        (HYBRID.lastWinError ? ' last:' + HYBRID.lastWinError : '');
-      HYBRID.stats = {};
-      const merged = H.applyRecovered(toks, wins, HYBRID.heard, {
-        evidence: EV,
-        fillFromContext: state.style.recoverFromContext !== false,
-        stats: HYBRID.stats
-      });
-      LOCAL.hybridCues = H.toCuesByLine(merged);
+      feedEngine();
+      const toks = mergeResolutions(H.tokensFromCues(cues));
+      LOCAL.hybridCues = H.toCuesByLine(toks);
       LOCAL.hybridKey = LOCAL.videoKey;
       renderHybrid();
     } catch (e) {
@@ -1183,6 +1254,16 @@
     } finally {
       HYBRID.busy = false;
     }
+  }
+
+  /** Re-apply the engine's answers to the cues already on screen, without re-fetching the track. */
+  function repaintWithResolutions() {
+    if (!HYBRID.cues || HYBRID.forKey !== LOCAL.videoKey) return;
+    if (!state.style) return;
+    const toks = mergeResolutions(H.tokensFromCues(HYBRID.cues));
+    LOCAL.hybridCues = H.toCuesByLine(toks);
+    LOCAL.hybridKey = LOCAL.videoKey;
+    renderHybrid();
   }
 
   /** Show the YouTube-timed transcript, which is the caption timing plus any recovered words. */
@@ -1286,6 +1367,7 @@
    * When it is, the engine only has to keep the audio (so a censored word can be listened to again) and
    * does not need to transcribe - which is the whole GPU saving of the hybrid mode.
    */
+
   function captionsDriving() {
     return !!(LOCAL.hybridCues && LOCAL.hybridKey === LOCAL.videoKey && state.captionLines && state.cues &&
       state.cues.length);
@@ -1673,6 +1755,8 @@
   }
 
   function deactivate(reason) {
+    // hand the caption box back when WordPunch stops drawing, or the viewer is left with no captions
+    setNativeHidden(false);
     if (LOCAL.on) {
       chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-flush' }, function () {
         void chrome.runtime.lastError;
@@ -1802,9 +1886,49 @@
     }).catch(function () { /* the face is missing; the fallback metrics already applied */ });
   }
 
+  /**
+   * The censored-word engine follows WordPunch's own switch.
+   *
+   * The engine is the ported Uncensored pipeline; "on" is its rules-first mode (measured deterministic
+   * fills, then Whisper for anything it cannot prove), "off" stops it entirely.
+   */
+  function syncEngineSwitch() {
+    const engine = globalThis.WordPunchNsfwEngine;
+    if (!engine || !state.style) return;
+    try {
+      engine.setEnabled(state.style.recoverSwears !== false && state.style.localCaptions !== false);
+    } catch (e) { /* the engine retries on its own settings event */ }
+  }
+
+  /**
+   * Hand the engine the caption track WordPunch already fetched.
+   *
+   * The engine listens for YouTube's own timedtext request, but that only fires when the player asks
+   * for json3 itself (it may reuse a cached track, or ask for srv3). Since WordPunch has the same json3
+   * body in hand, it dispatches the event the engine already expects - one source of truth, no second
+   * fetch, and no dependence on the player's fetch timing.
+   */
+  function feedEngine() {
+    const body = HYBRID.json3Body;
+    if (!body || HYBRID.fedBody === body) return;
+    HYBRID.fedBody = body;
+    try {
+      window.dispatchEvent(new CustomEvent('uncensored-timedtext', {
+        detail: JSON.stringify({
+          body: body,
+          trackId: 'wordpunch',
+          // read the id from the page, not from LOCAL: this can run before the load path has recorded it
+          videoId: videoKey(),
+          captionRevision: 1
+        })
+      }));
+    } catch (e) { /* the engine keeps its own retry */ }
+  }
+
   function applyStyleNow(next) {
     const prev = state.style;
     state.style = next || state.style;
+    syncEngineSwitch();
     if (prev.fontFamily !== state.style.fontFamily || prev.fontWeight !== state.style.fontWeight) ensureFont();
     if (prev.fontFamily !== state.style.fontFamily || prev.fontSize !== state.style.fontSize ||
         prev.fontWeight !== state.style.fontWeight || prev.letterSpacing !== state.style.letterSpacing ||
@@ -2043,6 +2167,9 @@
 
   globalThis.__wordpunchDebug = {
     state: state,
+    // what the censored-word engine has accepted so far: time (0.1 s buckets) -> word
+    nsfw: NSFW,
+    nsfwCues: function () { return LOCAL.hybridCues; },
     // test hook: feed a transcript (with speaker ids) straight into the renderer
     setWords: function (list) {
       LOCAL.words = (list || []).slice();

@@ -1279,6 +1279,21 @@ check('both engines remember their audio, or a censored word has nothing to list
   ok(hits >= 2, 'parakeet and moonshine both keep the audio (' + hits + ')');
 });
 
+check('the offscreen document can never lose its listener to a missing storage API', () => {
+  const src = fs.readFileSync(new URL('../ext/src/offscreen.js', import.meta.url), 'utf8');
+  // A top-level `chrome.storage...` line is what killed it: in Opera GX the offscreen document gets a
+  // reduced chrome object (runtime and little else), the call threw at load, and the message listener
+  // two lines below never registered - so the document existed and answered nothing.
+  const topLevel = src.split(/\r?\n/).filter((line) => /^chrome\.storage/.test(line));
+  eq(topLevel, [], 'no unguarded top-level chrome.storage call');
+  ok(/if \(typeof chrome === 'undefined' \|\| !chrome\.storage \|\| !chrome\.storage\.local\) return;/.test(src),
+    'the warm-up is guarded');
+  const listener = src.indexOf('chrome.runtime.onMessage.addListener');
+  const warmCall = src.lastIndexOf('warmIfPreviouslyDownloaded();');
+  ok(listener !== -1, 'the listener exists');
+  ok(warmCall > listener, 'and the warm-up runs only after it is registered');
+});
+
 /* ------------------------------------------------ the panel and the manifest still line up */
 
 check('every element the popup asks for exists in its own markup', () => {
@@ -1294,18 +1309,36 @@ check('every element the popup asks for exists in its own markup', () => {
   ok(ids.has('recoverFromContext'), 'the context-fill switch is in the panel');
 });
 
-check('the new evidence module is loaded before the code that calls it', () => {
+check('the censored-word engine loads before the code that calls it', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../ext/manifest.json', import.meta.url), 'utf8'));
-  const isolated = manifest.content_scripts.filter((s) => (s.js || []).indexOf('src/hybrid.js') !== -1)[0];
+  const isolated = manifest.content_scripts.filter((cs) => (cs.js || []).indexOf('src/content.js') !== -1)[0];
   ok(!!isolated, 'the isolated content script is declared');
   const order = isolated.js;
-  ok(order.indexOf('src/evidence.js') !== -1, 'evidence.js is in the script list');
-  ok(order.indexOf('src/evidence.js') < order.indexOf('src/hybrid.js'), 'and loads before hybrid.js');
-  ok(order.indexOf('src/evidence.js') < order.indexOf('src/content.js'), 'and before content.js');
+  const engine = ['nsfw/src/rules.js', 'nsfw/src/timedtext.js', 'nsfw/src/audio-capture.js',
+    'nsfw/src/orchestrator.js', 'src/hybrid.js'];
+  for (const file of engine) {
+    ok(order.indexOf(file) !== -1, file + ' is in the script list');
+    ok(order.indexOf(file) < order.indexOf('src/content.js'), file + ' loads before content.js');
+  }
+  ok(order.indexOf('src/hybrid.js') < order.indexOf('nsfw/src/rules.js'),
+    'the cue plumbing loads before the engine that decorates it');
 });
 
-check('the context-fill switch defaults on, so existing installs get it without a reset', () => {
-  eq(D.DEFAULTS.recoverFromContext, true);
-  ok(/recoverFromContext/.test(fs.readFileSync(new URL('../ext/src/content.js', import.meta.url), 'utf8')),
-    'content.js reads the setting');
+check('the engine runs in an offscreen document that the service worker knows about', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../ext/manifest.json', import.meta.url), 'utf8'));
+  ok((manifest.permissions || []).indexOf('offscreen') !== -1, 'the offscreen permission is declared');
+  const bg = fs.readFileSync(new URL('../ext/src/background.js', import.meta.url), 'utf8');
+  ok(/nsfw\/src\/offscreen\.html/.test(bg), 'the worker creates the engine document');
+  ok(/uncensoredWhisper/.test(bg), 'and relays the engine requests');
+  const page = fs.readFileSync(new URL('../ext/offscreen.html', import.meta.url), 'utf8');
+  ok(/nsfw\/src\/offscreen\.js/.test(page), 'and the document hosts the ported engine');
+});
+
+check('audio leaves the page base64-encoded, because runtime messages are JSON-only here', () => {
+  const capture = fs.readFileSync(new URL('../ext/nsfw/src/audio-capture.js', import.meta.url), 'utf8');
+  ok(/samplesToBase64\(copy\)/.test(capture), 'the samples are encoded before the message');
+  ok(/audioEncoding: "float32-base64"/.test(capture), 'and labelled, so the far end knows');
+  const offscreen = fs.readFileSync(new URL('../ext/nsfw/src/offscreen.js', import.meta.url), 'utf8');
+  ok(/decodeSamples\(payload\.audio\)/.test(offscreen), 'the offscreen document decodes it');
+  ok(/\[buffer\]/.test(offscreen), 'and hands the worker a real transferable buffer');
 });

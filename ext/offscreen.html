@@ -2,9 +2,11 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <title>WordPunch local captions</title>
+    <title>WordPunch local caption engine</title>
   </head>
   <body>
-    <script type="module" src="src/offscreen.js"></script>
+    <!-- The censored-word engine's host (ported from Uncensored, MIT): loads the Whisper module
+         worker and relays requests. It needs no DOM and no UI. -->
+    <script src="nsfw/src/offscreen.js"></script>
   </body>
 </html>

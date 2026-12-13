@@ -441,12 +441,24 @@ async function handleBlob(msg) {
 
    The weights live in the browser cache after the first download, so starting early costs a few seconds
    of setup rather than a download - and a censored word that arrives in the first minute of a page is
-   then actually recoverable instead of waiting for a cold start. */
-chrome.storage.local.get(['wp:modelWarm'], function (got) {
-  if (got && got['wp:modelWarm']) {
-    loadParakeet().catch(function () { /* surfaced through wp:whisper-error */ });
-  }
-});
+   then actually recoverable instead of waiting for a cold start.
+
+   This MUST NOT run before the message listener below, and it MUST tolerate `chrome.storage` being
+   absent: in some builds (Opera GX among them) the offscreen document is handed a reduced `chrome`
+   object - runtime and little else - so an unguarded `chrome.storage.local` here threw at load, and
+   everything after it, including the listener registration, never ran. The document then existed and
+   answered nothing: no transcription, no recovery, and a popup stuck on "No model loaded". A cold
+   start is an acceptable price for never losing the listener; losing settings is not. */
+function warmIfPreviouslyDownloaded() {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return;
+    chrome.storage.local.get(['wp:modelWarm'], function (got) {
+      if (got && got['wp:modelWarm']) {
+        loadParakeet().catch(function () { /* surfaced through wp:whisper-error */ });
+      }
+    });
+  } catch (e) { /* no storage here: the first video will load the engine instead */ }
+}
 
 chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
   if (!msg || msg.source !== 'wp-content') return;
@@ -533,3 +545,6 @@ chrome.runtime.onMessage.addListener(function (msg, sender, respond) {
     return true;
   }
 });
+
+// Only once the listener above is registered, and only if this document can reach storage at all.
+warmIfPreviouslyDownloaded();

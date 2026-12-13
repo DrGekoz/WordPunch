@@ -1,20 +1,16 @@
 {
   "manifest_version": 3,
   "name": "WordPunch - Kinetic YouTube Subtitles",
-  "version": "1.7.11",
-  "description": "Word-by-word animated YouTube subtitles that apply themselves. 1800+ Google Fonts, styles auto-saved locally.",
+  "version": "1.8.0",
+  "description": "Word-by-word animated YouTube subtitles that apply themselves, with censored words restored by a local Whisper model. 1800+ Google Fonts, styles auto-saved locally.",
   "permissions": [
     "offscreen",
     "storage"
   ],
   "host_permissions": [
     "http://127.0.0.1:8799/*",
-    "https://*.hf.co/*",
-    "https://*.huggingface.co/*",
-    "https://cdn.jsdelivr.net/*",
     "https://fonts.googleapis.com/*",
     "https://fonts.gstatic.com/*",
-    "https://huggingface.co/*",
     "https://www.youtube.com/*",
     "http://127.0.0.1:8801/*",
     "https://*.googlevideo.com/*"
@@ -43,7 +39,8 @@
         "http://127.0.0.1:8801/*"
       ],
       "js": [
-        "src/page-bridge.js"
+        "src/page-bridge.js",
+        "nsfw/src/page-hook.js"
       ],
       "run_at": "document_start",
       "world": "MAIN"
@@ -57,8 +54,18 @@
         "src/defaults.js",
         "src/captions.js",
         "src/fonts.js",
-        "src/evidence.js",
         "src/hybrid.js",
+        "nsfw/src/rules-compiler.js",
+        "nsfw/src/rule-data/language.js",
+        "nsfw/src/rule-data/exact.js",
+        "nsfw/src/rule-data/grammar.js",
+        "nsfw/src/rules-data.js",
+        "nsfw/src/rules.js",
+        "nsfw/src/timedtext.js",
+        "nsfw/src/text-model.js",
+        "nsfw/src/sabr-parser.js",
+        "nsfw/src/audio-capture.js",
+        "nsfw/src/orchestrator.js",
         "src/content.js"
       ],
       "run_at": "document_start",
@@ -69,15 +76,6 @@
     {
       "resources": [
         "data/google-fonts.json"
-      ],
-      "matches": [
-        "https://www.youtube.com/*"
-      ]
-    },
-    {
-      "resources": [
-        "vendor/ort/*",
-        "vendor/*"
       ],
       "matches": [
         "https://www.youtube.com/*"

@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.8.0
+
+The censored-word recovery is no longer WordPunch's own approximation of
+[Uncensored](https://github.com/La5u/Uncensored-Youtube) (MIT). It is that engine, ported whole.
+
+- **The engine is theirs, kept as written.** `ext/nsfw/` carries their page hook (the caption track and
+  the video's own audio segments), slot discovery, the compiled rule data, the text model, the acoustic
+  head, the slot windows, the fusion and the closed-set Whisper scoring over `whisper-tiny.en` with
+  transformers.js and ORT. Audio comes from the stream itself, not from a microphone or a tab capture.
+- **What WordPunch adds is plumbing, and only plumbing.** The manifest wiring; one base64 audio hop,
+  because this browser build serialises runtime messages as JSON and an `ArrayBuffer` would arrive as
+  `{}`; and the answer put back into the caption WordPunch is already drawing.
+- **The native caption box is hidden, not raced.** Clicking YouTube's CC button lost: the player
+  re-enables captions on a seek or a track change and then both renderers are visible. A stylesheet now
+  hides the box while WordPunch draws, and hands it back when WordPunch stops.
+- **A swear is coloured whether or not it was repaired.** YouTube's automatic track prints `shit` and
+  `bullshit` in plain sight while masking `fuck`; colouring only the restored words left those white.
+  The vocabulary decides, and it survives the karaoke loop that rewrites colour every frame.
+- **Fixed: stale captions stacked under the new ones.** The overflow-repair paths returned before the
+  block was claimed, so the block stayed in the DOM with nobody owning it and the next cue drew on top.
+  The block is claimed the moment it is attached.
+- **Fixed: a dead local-transcript branch froze the overlay.** With "Local captions" on, the removed
+  Parakeet path still ran, sat in `local-loading` and took the renderer down with it. That switch no
+  longer selects a transcript, because the engine decorates YouTube's track instead of replacing it.
+- **Fixed: `[_]` slots that could never fill.** The model now preloads the moment the engine is
+  enabled rather than when the first slot arrives - a slot whose audio was dropped before the model was
+  ready could never be answered.
+- The old evidence layer (`ext/src/evidence.js`, the prefetch pass and the local transcript) is no
+  longer wired in. The files stay until its tests are retired.
+
 ## 1.7.11
 
 - **A recovered swear is checked before it is printed.** Every word the speech model returns for a

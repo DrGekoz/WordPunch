@@ -22,10 +22,11 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
 - **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none.
 - **Drop stuttering** shows a word repeated in a row only once, and **Remove ums and ahs** cuts the verbal
   tics — both keep the caption's own timing, and a cue made entirely of a stutter or filler disappears.
-- **Checked, not guessed.** A word the speech model offers for a censored slot has to be physically
-  possible in that much audio, and an obvious sentence can answer for it when the model is silent
-  (`what the [_]` → `fuck`). Impossible recoveries keep the `[_]` visible instead of printing six words
-  over one marker, and `npm test` prints the recovery precision/coverage the last change produced.
+- **Censored words come back, coloured.** A full port of [Uncensored](https://github.com/La5u/Uncensored-Youtube)
+  (MIT): the video's own audio stream is decoded locally, rules fill what is provable, a text model scores
+  the language, and a closed-set pass over Whisper scores each candidate against the audio — so `fuck`,
+  `shit` and their variants replace `[_]` on the word's own timing. Swears are drawn in your NSFW colour
+  whether they were restored or YouTube simply printed them. Everything runs on your machine.
 - **Re-animate stutters** sits under Drop stuttering: the collapsed word still animates again for every
   repetition that was said out loud, so a triple "no no no" pulses three times over one word.
 - **Lines shown: 1–4** (default 1), and the count is exact: a cue that will not fit one row is cut, and
@@ -59,8 +60,16 @@ ext/                the extension (load this folder unpacked)
   src/page-bridge.js   MAIN-world: captures YouTube's player response
   src/captions.js      json3 / srv3 / panel parsing, cue grouping, timeline
   src/fonts.js         Google Fonts download + FontFace registration
-  src/evidence.js      censored-word evidence: vocabulary, context priors, physics bounds
-  src/hybrid.js        marker recovery: where to listen, and how a heard word goes back
+  src/hybrid.js        cue plumbing: cues <-> word tokens, line rebuilds
+  nsfw/                the censored-word engine, a port of Uncensored (MIT)
+    src/page-hook.js     MAIN-world: the caption track and the video's own audio segments
+    src/timedtext.js     slot discovery, tokens, time words
+    src/rules*.js        measured deterministic fills + the compiled rule data
+    src/text-model.js    language priors over candidate words
+    src/audio-capture.js slot windows, Whisper calls, fusion, caption patching
+    src/whisper-local.js closed-set scoring over whisper-tiny.en (transformers.js + ORT)
+    src/acoustic-head.js CNN head over the encoder features
+    src/offscreen.js     hosts the worker; the service worker creates it
   src/content.js       overlay renderer + controller
   src/background.js    storage <-> local server mirror
   src/defaults.js      defaults, presets, animation list
@@ -77,10 +86,12 @@ tools/              icon generator
   writes it.
 - Fonts come from `fonts.googleapis.com` / `fonts.gstatic.com`. Nothing else leaves the machine.
   No analytics, no accounts, no remote code.
-- The censored-word vocabulary and the measured context-prior table in `ext/src/evidence.js` come from
-  [Uncensored](https://github.com/La5u/Uncensored-Youtube), MIT, Copyright (c) 2026 Lasu — full notice
-  in `THIRD_PARTY_LICENSES/uncensored-youtube-MIT.txt`. The matching, bounds and arbitration logic is
-  WordPunch's own.
+- `ext/nsfw/` is a port of [Uncensored](https://github.com/La5u/Uncensored-Youtube), MIT, Copyright (c)
+  2026 Lasu — full notice in `THIRD_PARTY_LICENSES/uncensored-youtube-MIT.txt`. The engine's method is
+  theirs and is kept as they wrote it: the rule data, the text model, the acoustic head, the slot
+  windows and the closed-set Whisper scoring. WordPunch adds only the plumbing — one base64 audio hop
+  (this browser build serialises runtime messages as JSON), the manifest wiring, and putting the answer
+  into the caption it is already drawing.
 - `Alt+S` toggles WordPunch on the current page.
 
 ## Tests
