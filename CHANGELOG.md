@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.7.11
+
+- **A recovered swear is checked before it is printed.** Every word the speech model returns for a
+  censored slot now goes through an evidence gate (`ext/src/evidence.js`) instead of straight onto the
+  screen. Hardening pass built on the architecture of
+  [Uncensored](https://github.com/La5u/Uncensored-Youtube) (MIT, attributed in `THIRD_PARTY_LICENSES/`).
+- **Impossible recoveries are refused.** Six words in 1.3 seconds, a single word filling the entire
+  window, or the same word four times in a row (a decoder loop) are arithmetic rather than judgement:
+  the marker stays visible instead. The check runs on everything the engine returned for the window,
+  anchors included - the old anchor-stripping could hide a loop by deleting two of its words.
+- **A mishearing is corrected from the sentence, narrowly.** When the engine returns a non-swear that
+  is one letter from a strong prior on the same consonant skeleton, the prior wins: "sheet" becomes
+  "shit", "fuk" becomes "fuck". A different first letter is left alone, so "duck" stays "duck" - a
+  visible marker would still have been better than a wrong swear on screen.
+- **A marker with no audio can be filled from the caption itself.** `what the [_]` is `fuck`,
+  `an [_]` is `asshole`, `all [_] up` is `fucked`; the table is measured data with its support counts
+  carried over (772 rows behind `what the [__]`). Fill only happens at probability >= 0.90 with at
+  least 10 supporting rows, and audio always outranks it. New switch under
+  **Restore censored words**: *Context fill when the model is silent*, on by default.
+- **Recovery is measured now, not asserted.** `tests/recovery_evidence.test.mjs` runs eight fixtures
+  with known truth through the real pipeline and prints precision and coverage; `npm test` gates on
+  precision and on no impossible recovery being printed. Current: precision 83.3% (5/6 words),
+  coverage 62.5% (5/8 markers), with the one miss named in the fixture set.
+- **The page says what the gate did.** `data-wp-recovery` now carries `gate: { fromAudio, corrected,
+  fromContext, rejected, contextOn }` next to the existing heard/ok counts.
+- Nothing in the 1.7.10 path was rewritten: `applyRecovered` keeps its old three-argument behaviour
+  exactly, and every pre-existing test is untouched and still passing (126 tests).
+
 ## 1.7.10
 
 - **No second typing caret.** Splitting a cue at paint time wrote into the live line to measure it, which

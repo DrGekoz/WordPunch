@@ -7,6 +7,7 @@
   const C = globalThis.WordPunchCaptions;
   const F = globalThis.WordPunchFonts;
   const H = globalThis.WordPunchHybrid;
+  const EV = globalThis.WordPunchEvidence;
   const LOG = '[WordPunch]';
   const STYLE_KEY = 'wpStyle';
   const NO_CAPS_KEY = 'wpNoCaptions';
@@ -886,6 +887,15 @@
         audio: LOCAL.on ? 'on' : 'off',
         bufferOnly: (function () { try { return captionsDriving(); } catch (e) { return 'err'; } })(),
         prefetch: LOCAL.prefetchFor === LOCAL.videoKey ? 'on' : 'off',
+        // what the evidence gate did with the last pass: printed from audio, corrected against a
+        // prior, filled from the context alone, or refused as impossible
+        gate: {
+          fromAudio: HYBRID.stats.filled || 0,
+          corrected: HYBRID.stats.corrected || 0,
+          fromContext: HYBRID.stats.ruleFilled || 0,
+          rejected: HYBRID.stats.rejected || 0,
+          contextOn: state.style ? state.style.recoverFromContext !== false : true
+        },
         markers: state.cues ? state.cues.reduce(function (n, q) {
           return n + (q.words ? q.words.filter(function (w) { return w.marker; }).length : 0);
         }, 0) : 0
@@ -930,7 +940,7 @@
     return Object.prototype.hasOwnProperty.call(RETRY_MS, stage) ? RETRY_MS[stage] : 3000;
   }
 
-  const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, busySince: 0, lastRun: 0, note: '', lastWinError: '' };
+  const HYBRID = { cues: null, forKey: null, heard: {}, missed: {}, tries: {}, busy: false, busySince: 0, lastRun: 0, note: '', lastWinError: '', stats: {} };
 
   /** Resolve with a fallback if the promise has not settled in time. A missing bridge reply must not latch. */
   function withTimeout(promise, ms, fallback) {
@@ -1057,7 +1067,10 @@
       // YouTube's own word times are the clock: the local model only fills in censored words, so the
       // displayed timing is exactly the caption timing and cannot drift with what the model heard.
       const toks = H.tokensFromCues(cues);
-      const merged0 = H.applyRecovered(toks, H.recoveryWindows(toks), HYBRID.heard);
+      const merged0 = H.applyRecovered(toks, H.recoveryWindows(toks), HYBRID.heard, {
+        evidence: EV,
+        fillFromContext: state.style.recoverFromContext !== false
+      });
       LOCAL.hybridCues = H.toCuesByLine(merged0);
       LOCAL.hybridKey = LOCAL.videoKey;
       renderHybrid();
@@ -1156,7 +1169,12 @@
       HYBRID.note = 'cues:' + cues.length + ' markers:' + wins.length + ' heard:' + Object.keys(HYBRID.heard).length +
         (HYBRID.okCount ? ' ok:' + HYBRID.okCount : '') +
         (HYBRID.lastWinError ? ' last:' + HYBRID.lastWinError : '');
-      const merged = H.applyRecovered(toks, wins, HYBRID.heard);
+      HYBRID.stats = {};
+      const merged = H.applyRecovered(toks, wins, HYBRID.heard, {
+        evidence: EV,
+        fillFromContext: state.style.recoverFromContext !== false,
+        stats: HYBRID.stats
+      });
       LOCAL.hybridCues = H.toCuesByLine(merged);
       LOCAL.hybridKey = LOCAL.videoKey;
       renderHybrid();

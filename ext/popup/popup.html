@@ -183,6 +183,9 @@
     <label class="chip wide"><input type="checkbox" id="breakOnCapital" /><span class="box"></span><span class="glyph">A</span><span>New line on capital letters</span></label>
     <label class="chip wide"><input type="checkbox" id="localCaptions" /><span class="box"></span><span class="glyph">◆</span><span>Local captions (Whisper, overrides YouTube)</span></label>
     <label class="chip wide" id="recoverRow"><input type="checkbox" id="recoverSwears" /><span class="box"></span><span class="glyph">✱</span><span>Restore censored words ([_])</span></label>
+    <label class="chip wide sub" id="contextRow" title="Fill an obvious marker from the sentence when the speech model has not answered">
+      <input type="checkbox" id="recoverFromContext" /><span class="box"></span><span class="glyph">&#8776;</span><span>Context fill when the model is silent</span>
+    </label>
     <div class="local-status" id="localStatus" hidden></div>
     <div class="dl" id="dlWrap" hidden>
       <div class="dl-top"><span id="dlLabel">Downloading speech model</span><span id="dlPct">0%</span></div>

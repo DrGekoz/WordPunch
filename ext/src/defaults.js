@@ -36,6 +36,9 @@
     hideUpcoming: true,
     // put the real words back where YouTube censored them (uses the local model)
     recoverSwears: true,
+    // when the model is silent or its answer is physically impossible, fill an obvious marker from
+    // the caption's own context ("what the [_]"). Audio always wins when it heard something.
+    recoverFromContext: true,
     // speaker colours: assigned in the order people first speak, adjustable in the panel
     speakers: { enabled: true, colors: ['#FFD400', '#4BC0FF'] },
     showSoundTags: false,

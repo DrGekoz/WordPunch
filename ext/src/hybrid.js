@@ -264,14 +264,55 @@
   }
 
   /**
+   * Words either side of a marker run, for context evidence.
+   *
+   * Three is enough for every literal pattern in the prior table and keeps a marker near the start of
+   * a sentence from reaching back into an unrelated clause.
+   */
+  function contextBefore(tokens, index, limit) {
+    const out = [];
+    for (let i = index - 1; i >= 0 && out.length < limit; i--) {
+      if (tokens[i].marker || isNoise(tokens[i].text)) continue;
+      out.unshift(tokens[i].text);
+    }
+    return out;
+  }
+
+  function contextAfter(tokens, index, limit) {
+    const out = [];
+    for (let i = index + 1; i < tokens.length && out.length < limit; i++) {
+      if (tokens[i].marker || isNoise(tokens[i].text)) continue;
+      out.push(tokens[i].text);
+    }
+    return out;
+  }
+
+  /** Spread words that arrived without their own times across the span of the marker they replace. */
+  function timed(words, from, to) {
+    const span = Math.max(60, to - from);
+    const step = span / Math.max(1, words.length);
+    return words.map(function (w, i) {
+      if (w && typeof w === 'object' && w.text) return w;
+      return { text: String(w), start: Math.round(from + i * step), end: Math.round(from + (i + 1) * step) };
+    });
+  }
+
+  /**
    * Put recovered words back into the transcript.
    *
    * The anchor words are listening points only: they are removed from the recovered text at the edges
    * (matched by text, and by being outside the marker span) so nothing is duplicated, and everything
    * that remains between them takes the marker's place and is flagged as a swear.
+   *
+   * `opts` is optional and absent means the 1.7.10 behaviour exactly. `opts.evidence` puts every
+   * recovery through the evidence gate in evidence.js (physics, near-miss correction, and - with
+   * `opts.fillFromContext` - a provisional fill from a strong prior); `opts.stats` collects counts.
    */
-  function applyRecovered(tokens, windows, heard) {
+  function applyRecovered(tokens, windows, heard, opts) {
     // heard: { [tokenIndex]: [{text, start, end}] }
+    const evidence = (opts && opts.evidence) || null;
+    const fillFromContext = !!(opts && opts.fillFromContext);
+    const stats = (opts && opts.stats) || null;
     const out = [];
     let skipUntil = -1;
     for (let i = 0; i < tokens.length; i++) {
@@ -311,23 +352,51 @@
         }
       }
 
-      if (!inner.length) {
+      let recovered = inner;
+      let source = 'audio';
+      if (evidence) {
+        const verdict = evidence.arbitrate({
+          audioWords: inner,
+          rawWords: heardWords,
+          beforeWords: contextBefore(tokens, i, 3),
+          afterWords: contextAfter(tokens, lastMarker, 3),
+          windowMs: win ? Math.max(0, win.end - win.start) : 0,
+          fillFromContext: fillFromContext
+        });
+        recovered = verdict.words || [];
+        source = verdict.source || 'none';
+        if (stats) {
+          if (source === 'prior') stats.ruleFilled = (stats.ruleFilled || 0) + 1;
+          else if (source === 'audio+prior') stats.corrected = (stats.corrected || 0) + 1;
+          else if (source === 'audio') stats.filled = (stats.filled || 0) + 1;
+          else if (inner.length) stats.rejected = (stats.rejected || 0) + 1;
+        }
+      }
+
+      if (!recovered.length) {
         // nothing recovered: keep the marker so the transcript is honest about the gap
         out.push(t);
         continue;
       }
-      for (const w of inner) {
-        out.push({
+      const from = Number(t.start) || 0;
+      const to = Math.max(from + 60, Number(tokens[lastMarker].end) || from + 240);
+      for (const w of timed(recovered, from, to)) {
+        const ws = w.start == null ? from : Number(w.start);
+        const we = w.end == null ? to : Number(w.end);
+        const token = {
           text: w.text,
-          start: Math.round(w.start),
-          end: Math.round(w.end),
+          start: Math.round(isFinite(ws) ? ws : from),
+          end: Math.round(isFinite(we) ? we : to),
           marker: false,
           nsfw: true,
           recovered: true,
           cueId: t.cueId,
           cueStart: t.cueStart,
           cueEnd: t.cueEnd
-        });
+        };
+        // only the gated path carries evidence provenance; the 1.7.10 shape has no such field
+        if (evidence) token.source = source;
+        out.push(token);
       }
     }
     return out;

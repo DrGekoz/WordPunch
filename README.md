@@ -22,6 +22,10 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
 - **Eight animations:** karaoke, word-by-word reveal, typewriter, pop, slide, bounce, fade, none.
 - **Drop stuttering** shows a word repeated in a row only once, and **Remove ums and ahs** cuts the verbal
   tics — both keep the caption's own timing, and a cue made entirely of a stutter or filler disappears.
+- **Checked, not guessed.** A word the speech model offers for a censored slot has to be physically
+  possible in that much audio, and an obvious sentence can answer for it when the model is silent
+  (`what the [_]` → `fuck`). Impossible recoveries keep the `[_]` visible instead of printing six words
+  over one marker, and `npm test` prints the recovery precision/coverage the last change produced.
 - **Re-animate stutters** sits under Drop stuttering: the collapsed word still animates again for every
   repetition that was said out loud, so a triple "no no no" pulses three times over one word.
 - **Lines shown: 1–4** (default 1), and the count is exact: a cue that will not fit one row is cut, and
@@ -55,6 +59,8 @@ ext/                the extension (load this folder unpacked)
   src/page-bridge.js   MAIN-world: captures YouTube's player response
   src/captions.js      json3 / srv3 / panel parsing, cue grouping, timeline
   src/fonts.js         Google Fonts download + FontFace registration
+  src/evidence.js      censored-word evidence: vocabulary, context priors, physics bounds
+  src/hybrid.js        marker recovery: where to listen, and how a heard word goes back
   src/content.js       overlay renderer + controller
   src/background.js    storage <-> local server mirror
   src/defaults.js      defaults, presets, animation list
@@ -71,6 +77,10 @@ tools/              icon generator
   writes it.
 - Fonts come from `fonts.googleapis.com` / `fonts.gstatic.com`. Nothing else leaves the machine.
   No analytics, no accounts, no remote code.
+- The censored-word vocabulary and the measured context-prior table in `ext/src/evidence.js` come from
+  [Uncensored](https://github.com/La5u/Uncensored-Youtube), MIT, Copyright (c) 2026 Lasu — full notice
+  in `THIRD_PARTY_LICENSES/uncensored-youtube-MIT.txt`. The matching, bounds and arbitration logic is
+  WordPunch's own.
 - `Alt+S` toggles WordPunch on the current page.
 
 ## Tests

@@ -133,6 +133,18 @@
     if (box) box.disabled = !on;
   }
 
+  function paintContextRow(s) {
+    const row = $('contextRow');
+    if (!row) return;
+    const on = s.recoverSwears !== false;
+    row.classList.toggle('sub-off', !on);
+    row.title = on
+      ? 'Fill an obvious marker from the sentence when the speech model has not answered'
+      : 'Turn on Restore censored words first';
+    const box = $('recoverFromContext');
+    if (box) box.disabled = !on;
+  }
+
   function paintRangeFill(el) {
     if (!el || el.type !== 'range') return;
     const min = Number(el.min || 0);
@@ -201,6 +213,9 @@
     $('hideUpcoming').checked = !!s.hideUpcoming;
     $('recoverSwears').checked = s.recoverSwears !== false;
     $('recoverRow').hidden = !s.localCaptions;
+    $('recoverFromContext').checked = s.recoverFromContext !== false;
+    $('contextRow').hidden = !s.localCaptions;
+    paintContextRow(s);
     $('showSoundTags').checked = !!s.showSoundTags;
     $('breakOnCapital').checked = s.breakOnCapital !== false;
     $('localCaptions').checked = !!s.localCaptions;
@@ -895,7 +910,13 @@
     $('reanimStutter').addEventListener('change', function (e) { setStyle({ reanimStutter: e.target.checked }); });
     $('dropFillers').addEventListener('change', function (e) { setStyle({ dropFillers: e.target.checked }); });
     $('hideUpcoming').addEventListener('change', function (e) { setStyle({ hideUpcoming: e.target.checked }); });
-    $('recoverSwears').addEventListener('change', function (e) { setStyle({ recoverSwears: e.target.checked }); });
+    $('recoverSwears').addEventListener('change', function (e) {
+      setStyle({ recoverSwears: e.target.checked });
+      paintContextRow({ recoverSwears: e.target.checked });
+    });
+    $('recoverFromContext').addEventListener('change', function (e) {
+      setStyle({ recoverFromContext: e.target.checked });
+    });
     $('showSoundTags').addEventListener('change', function (e) { setStyle({ showSoundTags: e.target.checked }, true); });
     $('breakOnCapital').addEventListener('change', function (e) { setStyle({ breakOnCapital: e.target.checked }, true); });
     $('nsfwHighlight').addEventListener('input', function (e) { setStyle({ nsfwHighlight: e.target.value }); });

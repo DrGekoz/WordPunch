@@ -17,11 +17,13 @@ function load(rel) {
 load('src/captions.js');
 load('src/fonts.js');
 load('src/defaults.js');
+load('src/evidence.js');
 load('src/hybrid.js');
 
 const C = globalThis.WordPunchCaptions;
 const F = globalThis.WordPunchFonts;
 const D = globalThis.WordPunchDefaults;
+const E = globalThis.WordPunchEvidence;
 const H = globalThis.WordPunchHybrid;
 
 let pass = 0;
@@ -1060,7 +1062,208 @@ check('line cutting measures real caption words, not undefined', () => {
   ok(rows[0].text.indexOf('undefined') === -1, 'no undefined leaked into the caption');
 });
 
-/* ------------------------------------------------ wiring that a unit test can still guard */
+/* ------------------------------------------------ evidence gate for swear recovery */
+
+check('the prior table answers the obvious sentences', () => {
+  const what = E.prior(['what', 'the'], []);
+  eq(what && what.word, 'fuck', 'what the [__]');
+  eq(what.source, 'what the [__]', 'and reports the pattern it used');
+  ok(what.probability >= 0.9 && what.support >= 10, 'with its measured confidence');
+  eq(E.prior(['an'], []) && E.prior(['an'], []).word, 'asshole', 'an [__]');
+  eq(E.prior(['all'], ['up']) && E.prior(['all'], ['up']).word, 'fucked', 'all [__] up');
+});
+
+check('the longest context wins, and unknown context says nothing', () => {
+  // "get the [__] " and "what the [__]" both end in "the", so the two-word context must win
+  eq(E.prior(['get', 'the'], []) && E.prior(['get', 'the'], []).word, 'fuck', 'get the [__]');
+  eq(E.prior(['purple', 'monkey'], []), null, 'no pattern, no guess');
+  eq(E.prior([], []), null, 'nothing either side');
+});
+
+check('a marker is not replaced by more words than the audio could hold', () => {
+  const words = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+  const verdict = E.boundsOk(words, 1200, { before: 'a', after: 'b' });
+  ok(!verdict.ok, 'eight words in 1.2 s is rejected');
+  eq(verdict.reason, 'too-many');
+  ok(E.boundsOk(['fucking'], 1200, {}).ok, 'one word in 1.2 s is fine');
+  ok(E.boundsOk(['fucking', 'stupid'], 1200, {}).ok, 'two words are fine');
+});
+
+check('a single bogus word spanning the whole window is rejected', () => {
+  const verdict = E.boundsOk([{ text: 'fuck', start: 0, end: 1180 }], 1200, {});
+  ok(!verdict.ok, 'one word for the entire window is a decode artefact');
+  eq(verdict.reason, 'span');
+});
+
+check('a decoder loop is rejected', () => {
+  const verdict = E.boundsOk(['fuck', 'fuck', 'fuck', 'fuck'], 4000, {});
+  ok(!verdict.ok, 'four of the same word is a loop, not speech');
+  eq(verdict.reason, 'loop');
+});
+
+check('a near miss is only accepted when it is really the same sound', () => {
+  ok(E.nearMiss('sheet', 'shit'), 'vowels differ, consonants do not');
+  ok(E.nearMiss('fuk', 'fuck'), 'dropped letter');
+  ok(!E.nearMiss('duck', 'fuck'), 'different first letter - do not invent a swear');
+  ok(!E.nearMiss('bark', 'fuck'), 'different sound');
+  ok(!E.nearMiss('fuck', 'fuck'), 'identical is not a miss');
+  ok(!E.nearMiss('an', 'am'), 'too short to trust');
+});
+
+check('a misheard swear is corrected from the context', () => {
+  const out = E.arbitrate({
+    audioWords: [{ text: 'duck', start: 0, end: 200 }],
+    beforeWords: ['what', 'the'], afterWords: [], windowMs: 1200, fillFromContext: true
+  });
+  eq(out.source, 'audio');
+  eq(out.words.map((w) => w.text), ['duck'], 'a different first letter is left alone');
+
+  const fixed = E.arbitrate({
+    audioWords: [{ text: 'sheet', start: 0, end: 200 }],
+    beforeWords: ['holy'], afterWords: [], windowMs: 1200, fillFromContext: true
+  });
+  eq(fixed.source, 'audio');
+  ok(fixed.words[0].text === 'sheet', 'no prior for that context, so nothing to correct against');
+
+  // text kept as a field check: the correction must not lose the word's times
+  const corrected = E.arbitrate({
+    audioWords: [{ text: 'fuk', start: 40, end: 220 }],
+    beforeWords: ['what', 'the'], afterWords: [], windowMs: 1200, fillFromContext: true
+  });
+  eq(corrected.source, 'audio+prior', 'the engine dropped a letter and the sentence knows the word');
+  eq(corrected.words[0].text, 'fuck');
+  eq(corrected.words[0].start, 40, 'and it keeps its own timing');
+});
+
+check('a silence is filled only from a strong prior, and only when asked', () => {
+  const filled = E.arbitrate({
+    audioWords: [], beforeWords: ['what', 'the'], afterWords: [], windowMs: 1200, fillFromContext: true
+  });
+  eq(filled.source, 'prior');
+  eq(filled.words.map((w) => w.text), ['fuck'], 'what the [__] has one obvious answer');
+
+  const off = E.arbitrate({
+    audioWords: [], beforeWords: ['what', 'the'], afterWords: [], windowMs: 1200, fillFromContext: false
+  });
+  eq(off.source, 'none');
+  eq(off.words.length, 0, 'the switch turns it off');
+
+  const weak = E.arbitrate({
+    audioWords: [], beforeWords: ['purple', 'monkey'], afterWords: [], windowMs: 1200, fillFromContext: true
+  });
+  eq(weak.source, 'none');
+  eq(weak.words.length, 0, 'nothing is invented from a context with no evidence');
+});
+
+check('an impossible recovery is dropped rather than printed', () => {
+  const out = E.arbitrate({
+    audioWords: ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'],
+    beforeWords: ['purple', 'monkey'], afterWords: [], windowMs: 1200, fillFromContext: true
+  });
+  eq(out.source, 'none');
+  eq(out.words.length, 0, 'no eight-word marker, and no prior to fall back on');
+});
+
+check('a real swear from the engine is never overruled', () => {
+  const out = E.arbitrate({
+    audioWords: [{ text: 'fucking', start: 0, end: 300 }, { text: 'stupid', start: 300, end: 600 }],
+    beforeWords: ['you'], afterWords: ['idiot'], windowMs: 1200, fillFromContext: true
+  });
+  eq(out.source, 'audio');
+  eq(out.words.map((w) => w.text), ['fucking', 'stupid']);
+});
+
+/* ------------------------------------------------ the evidence gate inside applyRecovered */
+
+const GP_TOKENS = [
+  { text: 'what', start: 0, end: 200, marker: false },
+  { text: 'the', start: 200, end: 400, marker: false },
+  { text: '[_]', start: 1000, end: 1200, marker: true, cueStart: 0, cueEnd: 2000 },
+  { text: 'out', start: 1400, end: 1600, marker: false }
+];
+const GP_WINDOWS = [{ tokenIndex: 2, markerCount: 1, start: 250, end: 1550, before: 'the', after: 'out' }];
+const GP_DUMP = {
+  2: [
+    { text: 'the', start: 240, end: 380 },
+    { text: 'one', start: 400, end: 500 }, { text: 'two', start: 500, end: 600 },
+    { text: 'three', start: 600, end: 700 }, { text: 'four', start: 700, end: 800 },
+    { text: 'five', start: 800, end: 900 }, { text: 'six', start: 900, end: 1000 },
+    { text: 'out', start: 1400, end: 1590 }
+  ]
+};
+
+check('without the fourth argument nothing is gated, exactly as 1.7.10', () => {
+  const out = H.applyRecovered(GP_TOKENS, GP_WINDOWS, GP_DUMP);
+  const swears = out.filter((t) => t.nsfw).map((t) => t.text);
+  eq(swears.join(' '), 'one two three four five six', 'the old path still prints whatever it heard');
+  eq(out.find((t) => t.nsfw).source, undefined, 'and carries no evidence tags');
+});
+
+check('with evidence an impossible recovery is dropped and the marker stays', () => {
+  const out = H.applyRecovered(GP_TOKENS, GP_WINDOWS, GP_DUMP, { evidence: E, fillFromContext: false });
+  eq(out[2].text, '[_]', 'six words in 1.3 s is not speech, it is a decode artefact');
+  eq(out.length, 4, 'nothing was added or lost');
+});
+
+check('with evidence a silent marker is filled from a strong prior', () => {
+  const out = H.applyRecovered(GP_TOKENS, GP_WINDOWS, {}, { evidence: E, fillFromContext: true });
+  eq(out[2].text, 'fuck', 'what the [_] out - the sentence knows the word');
+  ok(out[2].nsfw, 'and it is still a swear');
+  eq(out[2].source, 'prior', 'tagged as coming from the context');
+  ok(out[2].start >= 1000 && out[2].end <= 1200, 'sitting on the marker it replaced');
+});
+
+check('a prior fill is refused when the switch is off, and when the context is weak', () => {
+  const off = H.applyRecovered(GP_TOKENS, GP_WINDOWS, {}, { evidence: E, fillFromContext: false });
+  eq(off[2].text, '[_]', 'the switch is honoured');
+
+  const weakTokens = [
+    { text: 'purple', start: 0, end: 200, marker: false },
+    { text: 'monkey', start: 200, end: 400, marker: false },
+    { text: '[_]', start: 1000, end: 1200, marker: true, cueStart: 0, cueEnd: 2000 },
+    { text: 'dance', start: 1400, end: 1600, marker: false }
+  ];
+  const weak = H.applyRecovered(weakTokens, H.recoveryWindows(weakTokens), {}, { evidence: E, fillFromContext: true });
+  eq(weak[2].text, '[_]', 'no evidence, no invention');
+});
+
+check('the stats say what the gate did', () => {
+  const stats = {};
+  H.applyRecovered(GP_TOKENS, GP_WINDOWS, GP_DUMP, { evidence: E, fillFromContext: false, stats });
+  eq(stats.rejected, 1, 'one impossible recovery refused');
+  eq(stats.filled, undefined, 'and nothing filled');
+
+  const filledStats = {};
+  H.applyRecovered(GP_TOKENS, GP_WINDOWS, {}, { evidence: E, fillFromContext: true, stats: filledStats });
+  eq(filledStats.ruleFilled, 1, 'one marker answered from the context');
+
+  const goodStats = {};
+  H.applyRecovered(GP_TOKENS, GP_WINDOWS, { 2: [
+    { text: 'the', start: 240, end: 380 }, { text: 'fucking', start: 1000, end: 1200 },
+    { text: 'out', start: 1400, end: 1590 } ] }, { evidence: E, fillFromContext: true, stats: goodStats });
+  eq(goodStats.filled, 1, 'a believable recovery counts as filled');
+});
+
+check('a believable recovery passes through untouched, with its own times', () => {
+  const out = H.applyRecovered(GP_TOKENS, GP_WINDOWS, { 2: [
+    { text: 'the', start: 240, end: 380 }, { text: 'fucking', start: 1010, end: 1180 },
+    { text: 'out', start: 1400, end: 1590 } ] }, { evidence: E, fillFromContext: true });
+  eq(out[2].text, 'fucking');
+  eq(out[2].start, 1010, 'the engine timing is kept');
+  eq(out[2].source, 'audio');
+});
+
+/* ------------------------------------------------ recovery evaluation (the numbers, not a feeling) */
+
+const evalModule = await import('./recovery_evidence.test.mjs');
+
+check('recovery precision holds, and no impossible recovery reaches the screen', () => {
+  const result = evalModule.runFixtures();
+  console.log('       ' + evalModule.formatMetrics(result));
+  ok(!result.problems.length, result.problems.join('; '));
+  ok(result.precision >= 0.8, 'precision ' + result.precision + ' under the 0.8 gate');
+  ok(result.markersFilled > 0, 'nothing was recovered at all');
+});
 
 check('captionsDriving is defined, and the audio path cannot lose a blob to it', () => {
   const src = fs.readFileSync(new URL('../ext/src/content.js', import.meta.url), 'utf8');
@@ -1074,4 +1277,35 @@ check('both engines remember their audio, or a censored word has nothing to list
   const src = fs.readFileSync(new URL('../ext/src/offscreen.js', import.meta.url), 'utf8');
   const hits = src.split('rememberAudio(startMediaMs').length - 1;
   ok(hits >= 2, 'parakeet and moonshine both keep the audio (' + hits + ')');
+});
+
+/* ------------------------------------------------ the panel and the manifest still line up */
+
+check('every element the popup asks for exists in its own markup', () => {
+  const html = fs.readFileSync(new URL('../ext/popup/popup.html', import.meta.url), 'utf8');
+  const js = fs.readFileSync(new URL('../ext/popup/popup.js', import.meta.url), 'utf8');
+  const ids = new Set(Array.from(html.matchAll(/id="([^"]+)"/g)).map((m) => m[1]));
+  const asked = Array.from(js.matchAll(/\$\('([^']+)'\)/g)).map((m) => m[1]);
+  // Leftovers from the live preview panel that 1.7.7 deleted from the markup. Every access is already
+  // null-guarded, so they are dead rather than broken; listed here so the check still catches a NEW one.
+  const knownDead = new Set(['previewBlock', 'preview', 'previewLabel']);
+  const missing = Array.from(new Set(asked)).filter((id) => !ids.has(id) && !knownDead.has(id));
+  eq(missing, [], 'popup.js reaches for ids that do not exist');
+  ok(ids.has('recoverFromContext'), 'the context-fill switch is in the panel');
+});
+
+check('the new evidence module is loaded before the code that calls it', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../ext/manifest.json', import.meta.url), 'utf8'));
+  const isolated = manifest.content_scripts.filter((s) => (s.js || []).indexOf('src/hybrid.js') !== -1)[0];
+  ok(!!isolated, 'the isolated content script is declared');
+  const order = isolated.js;
+  ok(order.indexOf('src/evidence.js') !== -1, 'evidence.js is in the script list');
+  ok(order.indexOf('src/evidence.js') < order.indexOf('src/hybrid.js'), 'and loads before hybrid.js');
+  ok(order.indexOf('src/evidence.js') < order.indexOf('src/content.js'), 'and before content.js');
+});
+
+check('the context-fill switch defaults on, so existing installs get it without a reset', () => {
+  eq(D.DEFAULTS.recoverFromContext, true);
+  ok(/recoverFromContext/.test(fs.readFileSync(new URL('../ext/src/content.js', import.meta.url), 'utf8')),
+    'content.js reads the setting');
 });
