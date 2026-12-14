@@ -65,3 +65,7 @@ node tests/run_tests.mjs
 ---
 
 If WordPunch saves you time: [buy me a coffee](https://www.buymeacoffee.com/drgekoz).
+
+## Privacy
+
+WordPunch processes everything on your machine: no account, no analytics, no telemetry, no remote code, no server of ours. What it reads, what it stores, why each permission exists and the Chrome Web Store Limited Use disclosure are in [PRIVACY.md](PRIVACY.md).
