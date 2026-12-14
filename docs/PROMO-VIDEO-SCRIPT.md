@@ -61,6 +61,11 @@ captions on screen do the introducing.
 >
 > **(0:34)** WordPunch. Free on the Chrome Web Store.
 
+**Rendered read (Higgs Audio v3, Joe clone):** `F:\-1-1-1-1- Screen Recording\Captures\wordpunch-promo-vo.wav`
+— one continuous take, **26.99 s**, 24 kHz mono, no tags. It runs to the end of shot 10, so drop it
+at 0:03 and let it play across the cut into the end card, or cut at the sentence boundaries above
+to land each line on its shot.
+
 ---
 
 ## Shot 8 is the one that has to be true
@@ -112,5 +117,6 @@ language, store icon, two 1280x800 screenshots, small promo tile. Remaining befo
 review**:
 
 1. This video → Global promo video field.
-2. Privacy policy URL on the Privacy tab (needs a public URL — the page itself is written).
+2. Privacy policy URL on the Privacy tab — the policy lives at PRIVACY.md in this repo and is
+   served from https://github.com/DrGekoz/WordPunch/blob/main/PRIVACY.md.
 3. Test instructions (drafted in the dashboard notes).

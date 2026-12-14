@@ -98,6 +98,12 @@ tools/              icon generator
   into the caption it is already drawing.
 - `Alt+S` toggles WordPunch on the current page.
 
+## Privacy and permissions
+
+WordPunch processes everything on your machine. There is no account, no analytics, no telemetry and
+no server of ours. What it reads, what it stores, why each permission exists and the Chrome Web
+Store Limited Use disclosure are all spelled out in [PRIVACY.md](PRIVACY.md).
+
 ## Tests
 
 ```
