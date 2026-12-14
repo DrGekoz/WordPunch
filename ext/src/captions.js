@@ -539,7 +539,7 @@
       : '';
     return [
       'font-family:"' + style.fontFamily + '",var(--wp-fallback),sans-serif',
-      'font-size:' + style.fontSize + 'px',
+      'font-size:' + (Number(style.fontSize) > 0 ? Number(style.fontSize) : 52) + 'px',
       'font-weight:' + (style.fontWeight || 700),
       'color:' + style.color,
       'letter-spacing:' + (style.letterSpacing || 0) + 'px',

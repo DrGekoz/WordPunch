@@ -18,6 +18,8 @@ import os from 'node:os';
 
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const EXT = path.resolve(process.argv[2] || 'ext').replace(/\\/g, '/');
+// what the package itself says it is - the check is "the browser reads what we shipped", not a literal
+const WANT = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8')).version;
 const PORT = 9341;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-verify-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,8 +94,8 @@ try {
     "(() => { const m = chrome.runtime.getManifest(); const scripts = [].concat.apply([], (m.content_scripts || []).map(c => c.js || [])); return JSON.stringify({version: m.version, name: m.name, scripts}); })()"
   )));
   info('manifest: ' + manifest.name + ' v' + manifest.version + ', ' + manifest.scripts.length + ' content script files');
-  if (manifest.version !== '1.7.11') fail('version is ' + manifest.version + ', expected 1.7.11');
-  else pass('the browser reads version 1.7.11');
+  if (manifest.version !== WANT) fail('version is ' + manifest.version + ', expected ' + WANT);
+  else pass('the browser reads version ' + WANT);
   if (manifest.scripts.indexOf('src/evidence.js') === -1) fail('evidence.js is not in the content scripts');
   else pass('evidence.js is wired before the code that uses it');
 
@@ -130,7 +132,7 @@ try {
     });
   })()`)));
   info('panel state: ' + JSON.stringify(panel));
-  if (panel.chip !== 'v1.7.11') fail('the panel did not run popup.js (version chip ' + JSON.stringify(panel.chip) + ')');
+  if (panel.chip !== 'v' + WANT) fail('the panel did not run popup.js (version chip ' + JSON.stringify(panel.chip) + ')');
   else pass('popup.js ran against the packaged panel');
   if (!panel.box || panel.rowPresent === false) fail('the context-fill row is not in the rendered panel');
   else pass('the context-fill switch renders, on by default (' + panel.checked + ')');

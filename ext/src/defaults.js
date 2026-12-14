@@ -72,10 +72,7 @@
       label: 'Minimal',
       fontFamily: 'Inter', fontWeight: 600, fontSize: 34, color: '#FFFFFF',
       outlineWidth: 0, outlineColor: 'transparent', accentColor: '#FFFFFF', animation: 'none',
-      uppercase: false,
-    dropStutter: false,       // a word repeated in a row is shown once
-    reanimStutter: false,     // ...and its animation replays once per repetition
-    dropFillers: false,       // um, uh, ah and friends are removed shadowIntensity: 0.35, letterSpacing: 0, positionBottom: 8
+      uppercase: false, shadowIntensity: 0.35, letterSpacing: 0, positionBottom: 8
     },
     cinematic: {
       label: 'Cinematic',
@@ -243,9 +240,38 @@
     { id: 'none', label: 'None' }
   ];
 
-  function withDefaults(style) {
-    return Object.assign({}, DEFAULTS, style || {});
+  /**
+   * The numeric keys a style has to have, and the default each falls back to.
+   *
+   * A style can arrive from an older build, a hand-edited style file or the localhost editor, carrying a
+   * string, a null or a missing key. Un-coerced, `font-size:` came out as `font-size:undefinedpx`, the
+   * browser painted the inherited size instead of the one that was set, and the panel drew a Size slider
+   * that no longer matched anything — so moving it looked like it did nothing. Every style that enters
+   * the popup or the overlay goes through here first, so one bad key can never wedge the size.
+   */
+  const LOOK_NUMBERS = {
+    fontSize: [52, 1], fontWeight: [700, 100], outlineWidth: [3, 0], positionBottom: [12, 0],
+    animMs: [180, 0], linesShown: [1, 1], letterSpacing: [0, -20], lineHeight: [1.15, 0.5],
+    padding: [0, 0], shadowX: [0, -100], shadowY: [4, -100], shadowBlur: [6, 0], shadowOpacity: [55, 0]
+  };
+
+  function normalise(style) {
+    const out = style && typeof style === 'object' ? style : {};
+    Object.keys(LOOK_NUMBERS).forEach(function (key) {
+      const pair = LOOK_NUMBERS[key];
+      const raw = out[key];
+      // An empty string or a null is not a zero: it is a value that was never really there, so it takes
+      // the default rather than collapsing the control to the bottom of its range.
+      const blank = raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '');
+      const n = blank ? NaN : Number(raw);
+      out[key] = Number.isFinite(n) && n >= pair[1] ? n : pair[0];
+    });
+    return out;
   }
 
-  globalThis.WordPunchDefaults = { DEFAULTS, PRESETS, ANIMATIONS, withDefaults };
+  function withDefaults(style) {
+    return normalise(Object.assign({}, DEFAULTS, style || {}));
+  }
+
+  globalThis.WordPunchDefaults = { DEFAULTS, PRESETS, ANIMATIONS, withDefaults, normalise, LOOK_NUMBERS };
 })();

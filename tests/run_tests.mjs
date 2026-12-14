@@ -1387,6 +1387,86 @@ check('the engine answers to Restore censored words alone', () => {
     "YouTube's own caption box is hidden while WordPunch draws, with no switch in the way");
 });
 
+check('the context-fill fallback is wired to the panel switch and the engine fallback', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../ext/manifest.json', import.meta.url), 'utf8'));
+  const scripts = [].concat.apply([], (manifest.content_scripts || []).map((c) => c.js || []));
+  const evAt = scripts.indexOf('src/evidence.js');
+  const contentAt = scripts.indexOf('src/content.js');
+  ok(evAt !== -1, 'evidence.js is loaded as a content script again');
+  ok(contentAt !== -1 && evAt < contentAt, 'and it is defined before the code that calls it');
+
+  const src = fs.readFileSync(new URL('../ext/src/content.js', import.meta.url), 'utf8');
+  ok(/recoverFromContext === false/.test(src), 'content.js reads the Context fill switch');
+  ok(/H\.fillUnansweredFromContext\(/.test(src), 'and calls the fallback');
+  ok(/contextFill\(mergeResolutions\(H\.tokensFromCues\(cues\)\)\)/.test(src),
+    'the fallback runs on the track once the engine has had its say');
+  ok(/contextFill\(mergeResolutions\(H\.tokensFromCues\(HYBRID\.cues\)\)\)/.test(src),
+    'and again on every engine answer, so audio still outranks it');
+  ok(/a fill that fails leaves the marker on screen/.test(src), 'a failing fill cannot break the repaint');
+});
+
+check('the fallback is on by default and fills a marker the engine never answered', () => {
+  eq(D.DEFAULTS.recoverFromContext, true, 'Context fill ships on');
+  eq(D.withDefaults(null).recoverFromContext, true, 'and stays on for a style that predates the switch');
+  eq(D.withDefaults({ recoverFromContext: false }).recoverFromContext, false, 'an explicit off is kept');
+
+  const filled = H.fillUnansweredFromContext(GP_TOKENS, { enabled: true, evidence: E });
+  eq(filled[2].text, 'fuck', 'what the [_] out is filled from the sentence');
+  ok(filled[2].nsfw, 'and coloured like any other swear');
+  eq(filled[2].source, 'prior', 'tagged as coming from the context');
+
+  const off = H.fillUnansweredFromContext(GP_TOKENS, { enabled: false, evidence: E });
+  eq(off[2].text, '[_]', 'with the switch off the marker stays honest');
+
+  const answered = [{ text: 'shit', start: 0, end: 200, marker: false }];
+  eq(H.fillUnansweredFromContext(answered, { enabled: true, evidence: E }), answered,
+    'a track with no markers is handed back untouched');
+
+  const weak = [
+    { text: 'purple', start: 0, end: 200, marker: false },
+    { text: 'monkey', start: 200, end: 400, marker: false },
+    { text: '[_]', start: 1000, end: 1200, marker: true, cueStart: 0, cueEnd: 2000 },
+    { text: 'dance', start: 1400, end: 1600, marker: false }
+  ];
+  eq(H.fillUnansweredFromContext(weak, { enabled: true, evidence: E })[2].text, '[_]',
+    'a weak context invents nothing');
+});
+
+check('a malformed style cannot wedge the type size', () => {
+  const bad = D.withDefaults({ fontSize: 'abc', fontWeight: null, outlineWidth: '', linesShown: 0 });
+  eq(bad.fontSize, 52, 'a non-numeric size falls back to the default');
+  eq(bad.fontWeight, 700, 'so does a null weight');
+  eq(bad.outlineWidth, 3, 'and an empty outline width');
+  eq(bad.linesShown, 1, 'zero lines become one');
+  eq(D.withDefaults({ fontSize: 0 }).fontSize, 52, 'a zero size is not a size');
+  eq(D.withDefaults({ fontSize: '88' }).fontSize, 88, 'a numeric string is honoured');
+
+  const css = C.cssFor(D.withDefaults({ fontSize: 'abc' }));
+  ok(css.indexOf('font-size:52px') !== -1, 'the painted size is never undefined: ' + css.match(/font-size:[^;]*/)[0]);
+  ok(css.indexOf('undefined') === -1 && css.indexOf('NaN') === -1, 'no undefined or NaN reaches the CSS');
+});
+
+check('the Minimal preset carries every key it used to inherit by accident', () => {
+  const p = D.PRESETS.minimal;
+  for (const key of ['shadowIntensity', 'letterSpacing', 'positionBottom', 'fontSize', 'fontWeight']) {
+    ok(p[key] !== undefined, 'Minimal still sets ' + key);
+  }
+  ok(!('dropStutter' in p), 'and it does not carry the chips that were swallowed into a comment');
+});
+
+check('the panel applies a change before it paints, and a paint error cannot stop the save', () => {
+  const src = fs.readFileSync(new URL('../ext/popup/popup.js', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('function setStyle('), src.indexOf('function setStyle(') + 900);
+  const saveAt = body.indexOf('save(immediate)');
+  const applyAt = body.indexOf('applyToTabs()');
+  const paintAt = body.indexOf('renderControls()');
+  ok(saveAt !== -1 && applyAt !== -1 && paintAt !== -1, 'the three steps are all there');
+  ok(saveAt < paintAt, 'the save happens before the paint');
+  ok(applyAt < paintAt, 'and so does the live apply');
+  ok(/try \{ renderControls\(\); \} catch/.test(body), 'the paint is guarded');
+  ok(/D\.normalise\(Object\.assign/.test(body), 'and the numeric controls are coerced on the way in');
+});
+
 console.log(pass + ' passed, ' + fail + ' failed');
 if (fail) {
   failures.forEach((f) => console.log('  - ' + f));

@@ -50,6 +50,11 @@
   const cssFor = C.cssFor;   // identical to the page: no preview-only scaling
 
 
+  function setSaveState(text) {
+    const el = $('saveState');
+    if (el) el.textContent = text;
+  }
+
   function save(immediate) {
     clearTimeout(state.saveTimer);
     const run = function () {
@@ -63,14 +68,13 @@
         });
         chrome.runtime.sendMessage({ type: 'wp:sync-style', style: payload }, function () {
           void chrome.runtime.lastError;
-          const el = $('saveState');
-          el.textContent = 'Saved · ' + new Date().toLocaleTimeString();
+          setSaveState('Saved · ' + new Date().toLocaleTimeString());
         });
       });
     };
     if (immediate) run();
     else state.saveTimer = setTimeout(run, 220);
-    $('saveState').textContent = 'Saving…';
+    setSaveState('Saving…');
   }
 
   function paintVersion() {
@@ -79,12 +83,17 @@
   }
 
   function setStyle(patch, immediate) {
-    state.style = Object.assign({}, state.style, patch, { _updatedAt: Date.now() });
-    paintVersion();
-    renderControls();
-    renderPreview();
+    // Coerce the numeric controls on the way in, so a slider that reported an empty value can never put
+    // `fontSize: 0` (or a string) into the style the overlay has to paint.
+    state.style = D.normalise(Object.assign({}, state.style, patch, { _updatedAt: Date.now() }));
+    // Apply first, paint second. Painting is the only step that touches dozens of elements, and when it
+    // ran first a paint error took the save and the live apply down with it: the control you touched
+    // looked dead and no other setting refreshed either. Now a paint failure costs only the paint.
     save(immediate);
     applyToTabs();   // instant: no storage round-trip, no server poll
+    paintVersion();
+    try { renderControls(); } catch (e) { console.warn('[WordPunch] panel paint', e); }
+    try { renderPreview(); } catch (e) { console.warn('[WordPunch] preview', e); }
   }
 
   /** Push the current style to every YouTube tab right now. */

@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.9.0
+
+- **Context fill works again, and it is the fallback it was meant to be.** 1.8.0 stopped loading
+  `ext/src/evidence.js` and stopped calling `applyRecovered`, so *Context fill when the model is
+  silent* stored a setting and then did nothing at all. The evidence gate is wired back in and runs on
+  the markers the censored-word engine could not answer: a strong measured prior fills them
+  (`what the [_] out` is *fuck*), a weak context fills nothing, and a word the engine hears later
+  replaces the fill on the next repaint — audio still outranks it. On by default, and an explicit off
+  is kept.
+- **The type size can no longer be wedged by a bad style.** Every style that enters the popup or the
+  overlay is coerced to real numbers — size, weight, outline, position, speed, lines, shadow — so a
+  `null`, a string or an empty value from an older build, a hand-edited style file or the localhost
+  editor takes the default. Before this, such a value painted `font-size:undefinedpx` (the browser's
+  inherited size) while the panel's Size slider showed something else, and moving it looked like it
+  did nothing.
+- **One failing step no longer freezes the panel or the overlay.** The popup saves and broadcasts a
+  change *before* it repaints itself, and guards the repaint, so a paint error cannot take the save
+  and the live apply down with it — which is what made the size control look dead and stopped every
+  other setting refreshing too. `content.js` guards each apply step and always clears the row-repair
+  latches, so a throw can never leave the previous look on screen for the rest of the session.
+- **The Minimal preset sets its own spacing, shadow and position again** — three of its keys had been
+  swallowed into a comment, so picking it inherited whatever the previous style happened to have.
+- The load-verification script reads the version from the package instead of a pinned literal.
+
 ## 1.8.1
 
 The settings panel had three things left over from the local-transcript pipeline that the

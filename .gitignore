@@ -9,3 +9,6 @@ testdata/testvid.*.mp4
 testdata/transcript.json
 testdata/capture.log
 testdata/serve.log
+
+# packaged builds (Chrome Web Store upload / local archives)
+dist/*.zip

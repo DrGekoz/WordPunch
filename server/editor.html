@@ -224,6 +224,7 @@ const DEFAULTS = {
   backgroundColor:'transparent', padding:0, borderRadius:0, letterSpacing:0, lineHeight:1.15,
   positionBottom:12, animation:'karaoke', animMs:180, accentColor:'#FFD400', uppercase:true,
   linesShown:1, langPref:'auto', hideUpcoming:true, showSoundTags:false, breakOnCapital:true,
+  recoverSwears:true, recoverFromContext:true, nsfwHighlight:'#FF2D2D',
   sync: { global: 0, byAnim: { karaoke: 0, typewriter: 0, pop: 0, slide: 0, bounce: 0, none: 0 } }
 };
 const PRESETS = {
@@ -260,7 +261,7 @@ function cssFor(s){
   parts.push('0 4px 14px rgba(0,0,0,'+(s.shadowIntensity??.55)+')');
   return [
     'font-family:"'+s.fontFamily+'",sans-serif',
-    'font-size:'+s.fontSize+'px',
+    'font-size:'+(Number(s.fontSize)>0?Number(s.fontSize):52)+'px',
     'font-weight:'+s.fontWeight,
     'color:'+s.color,
     'letter-spacing:'+(s.letterSpacing||0)+'px',

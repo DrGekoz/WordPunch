@@ -27,6 +27,10 @@ Opera GX / Chrome / Edge, Manifest V3, no build step.
   the language, and a closed-set pass over Whisper scores each candidate against the audio — so `fuck`,
   `shit` and their variants replace `[_]` on the word's own timing. Swears are drawn in your NSFW colour
   whether they were restored or YouTube simply printed them. Everything runs on your machine.
+- **Context fill covers what the engine cannot hear.** Any `[_]` the engine leaves unanswered is filled
+  from the caption's own sentence when the evidence table is sure of it (`what the [_] out` → *fuck*;
+  `purple monkey [_] dance` fills nothing). On by default under **Restore censored words**, and audio
+  always outranks it.
 - **Re-animate stutters** sits under Drop stuttering: the collapsed word still animates again for every
   repetition that was said out loud, so a triple "no no no" pulses three times over one word.
 - **Lines shown: 1–4** (default 1), and the count is exact: a cue that will not fit one row is cut, and

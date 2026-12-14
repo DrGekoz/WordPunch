@@ -299,16 +299,16 @@
       if ((state._limitBias || 1) > 0.62) {
         state._repairing = true;
         state._limitBias = Math.max(0.60, (state._limitBias || 1) * 0.94);
-        applyTextOptions();
-        state._repairing = false;
+        // The flag has to come back down even if the re-cut throws, or every later paint takes the
+        // repair branch and the overlay stops tracking the style for the rest of the session.
+        try { applyTextOptions(); } finally { state._repairing = false; }
         return;
       }
       // Measurement cannot do better than this (an unloaded font, a very wide word): cut the cue itself
       // so one line means one line, and the rest plays as the following line at its own time.
       if (!state._forcesplit) {
         state._forcesplit = true;
-        forceSplitCue(state.cueIndex, builtRows[0]);
-        state._forcesplit = false;
+        try { forceSplitCue(state.cueIndex, builtRows[0]); } finally { state._forcesplit = false; }
         return;
       }
     }
@@ -1093,6 +1093,28 @@
     return tokens;
   }
 
+  /**
+   * The fallback for a censored word the engine could not load.
+   *
+   * Runs only on the markers the censored-word engine has NOT answered, and only while both switches in
+   * the panel are on: *Restore censored words* and *Context fill when the model is silent*. The evidence
+   * table decides whether the sentence is specific enough ("what the [_]" is, "purple monkey [_] dance"
+   * is not), so nothing is invented from a weak context. Audio still outranks it — every repaint rebuilds
+   * the tokens from the raw track and applies the engine's answers first.
+   */
+  function contextFill(tokens) {
+    if (!state.style) return tokens;
+    if (state.style.recoverSwears === false || state.style.recoverFromContext === false) return tokens;
+    const E = globalThis.WordPunchEvidence;
+    if (!E || !H || typeof H.fillUnansweredFromContext !== 'function') return tokens;
+    try {
+      return H.fillUnansweredFromContext(tokens, { enabled: true, evidence: E, stats: HYBRID.contextStats });
+    } catch (e) {
+      // a fill that fails leaves the marker on screen, exactly as if it had never been tried
+      return tokens;
+    }
+  }
+
   // One message per accepted word, straight from the engine's caption patcher.
   window.addEventListener('message', function (event) {
     const message = event && event.data;
@@ -1245,7 +1267,7 @@
       // as they arrive (audio-capture.js posts them, and they are cached in NSFW.resolved).
       HYBRID.note = 'cues:' + cues.length;
       feedEngine();
-      const toks = mergeResolutions(H.tokensFromCues(cues));
+      const toks = contextFill(mergeResolutions(H.tokensFromCues(cues)));
       LOCAL.hybridCues = H.toCuesByLine(toks);
       LOCAL.hybridKey = LOCAL.videoKey;
       renderHybrid();
@@ -1260,7 +1282,7 @@
   function repaintWithResolutions() {
     if (!HYBRID.cues || HYBRID.forKey !== LOCAL.videoKey) return;
     if (!state.style) return;
-    const toks = mergeResolutions(H.tokensFromCues(HYBRID.cues));
+    const toks = contextFill(mergeResolutions(H.tokensFromCues(HYBRID.cues)));
     LOCAL.hybridCues = H.toCuesByLine(toks);
     LOCAL.hybridKey = LOCAL.videoKey;
     renderHybrid();
@@ -1944,20 +1966,29 @@
   function applyStyleNow(next) {
     const prev = state.style;
     state.style = next || state.style;
-    syncEngineSwitch();
-    if (prev.fontFamily !== state.style.fontFamily || prev.fontWeight !== state.style.fontWeight) ensureFont();
-    if (prev.fontFamily !== state.style.fontFamily || prev.fontSize !== state.style.fontSize ||
-        prev.fontWeight !== state.style.fontWeight || prev.letterSpacing !== state.style.letterSpacing ||
-        prev.uppercase !== state.style.uppercase || prev.padding !== state.style.padding) {
-      whenFontReady();
-      state._limitBias = 1;                       // a new width deserves a fresh measurement
+    // Each step is guarded on its own. The panel sends a whole style object, so one step throwing used to
+    // stop every step after it: the overlay kept painting the previous look no matter what was moved
+    // next, which reads as "the controls stopped working". A failing step is skipped, the rest still run.
+    try { syncEngineSwitch(); } catch (e) { /* the engine retries on its own settings event */ }
+    try {
+      if (prev.fontFamily !== state.style.fontFamily || prev.fontWeight !== state.style.fontWeight) ensureFont();
+      if (prev.fontFamily !== state.style.fontFamily || prev.fontSize !== state.style.fontSize ||
+          prev.fontWeight !== state.style.fontWeight || prev.letterSpacing !== state.style.letterSpacing ||
+          prev.uppercase !== state.style.uppercase || prev.padding !== state.style.padding) {
+        whenFontReady();
+        state._limitBias = 1;                       // a new width deserves a fresh measurement
+      }
+      if ((prev.showSoundTags !== state.style.showSoundTags ||
+           prev.breakOnCapital !== state.style.breakOnCapital ||
+           prev.dropStutter !== state.style.dropStutter ||
+           prev.dropFillers !== state.style.dropFillers ||
+           widthSig() !== state._widthSig) && state.rawCues.length) applyTextOptions();
+      if (state.root) applyRootStyle();
+    } catch (e) {
+      state._repairing = false;
+      state._forcesplit = false;
+      state._limitBias = 1;
     }
-    if ((prev.showSoundTags !== state.style.showSoundTags ||
-         prev.breakOnCapital !== state.style.breakOnCapital ||
-         prev.dropStutter !== state.style.dropStutter ||
-         prev.dropFillers !== state.style.dropFillers ||
-         widthSig() !== state._widthSig) && state.rawCues.length) applyTextOptions();
-    if (state.root) applyRootStyle();
 
     // The master switch (and the per-page switches) live here: off must tear the overlay down,
     // on must build it again. Without this the toggle only repainted the cue it was already showing.
@@ -1969,7 +2000,10 @@
       sync('style-on');
       return;
     }
-    rebuildNow();
+    try { rebuildNow(); } catch (e) {
+      state._repairing = false;
+      state._forcesplit = false;
+    }
   }
 
   function onStorageChanged(changes, area) {

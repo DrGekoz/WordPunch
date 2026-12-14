@@ -430,6 +430,34 @@
     });
   }
 
+  /**
+   * Fill the markers the engine never answered from the caption's own sentence.
+   *
+   * This is the fallback, not the first answer: it runs on the tokens that are still `[_]` after the
+   * censored-word engine has had its say, and the evidence table decides whether the sentence is
+   * specific enough to fill at all (a strong prior with real support behind it, never a guess).
+   *
+   * Audio always outranks it, because the caller rebuilds the tokens from the raw track on every
+   * repaint and re-applies the engine's answers first: a word the engine hears later replaces whatever
+   * this filled in, and the fill simply never runs for a marker that has been answered.
+   *
+   * `opts.enabled` is the panel's switch. Without it, nothing is filled.
+   */
+  function fillUnansweredFromContext(tokens, opts) {
+    if (!opts || !opts.enabled) return tokens;
+    const evidence = opts.evidence || null;
+    if (!evidence || typeof evidence.arbitrate !== 'function') return tokens;
+    if (!tokens || !tokens.length) return tokens;
+    let hasMarker = false;
+    for (const t of tokens) { if (t && t.marker) { hasMarker = true; break; } }
+    if (!hasMarker) return tokens;
+    return applyRecovered(tokens, recoveryWindows(tokens), {}, {
+      evidence: evidence,
+      fillFromContext: true,
+      stats: opts.stats || null
+    });
+  }
+
   const api = {
     isMarker: isMarker,
     isNoise: isNoise,
@@ -440,6 +468,7 @@
     interpolate: interpolate,
     recoveryWindows: recoveryWindows,
     applyRecovered: applyRecovered,
+    fillUnansweredFromContext: fillUnansweredFromContext,
     toCues: toCues,
     norm: norm
   };
