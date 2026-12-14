@@ -468,7 +468,7 @@ check('a resync (zeroed trims) reproduces the computed default', () => {
 
 /* ------------------------------------------------------------------ report */
 
-setTimeout(() => {
+(() => {
   console.log('');
   /* ---- local transcript caching, dedupe and per-video identity ---- */
 
@@ -770,12 +770,7 @@ setTimeout(() => {
     eq(out[0].words[0].start, 0, 'the anchor keeps its caption time');
   });
 
-  console.log(pass + ' passed, ' + fail + ' failed');
-  if (fail) {
-    failures.forEach((f) => console.log('  - ' + f));
-    process.exitCode = 1;
-  }
-}, 50);
+})();
 
 check('the drop shadow is a filter built from the painted glyphs', () => {
   eq(C.dropShadowFilter({ shadowOn: true, shadowX: -3, shadowY: 7, shadowBlur: 12, shadowOpacity: 40,
@@ -1342,3 +1337,58 @@ check('audio leaves the page base64-encoded, because runtime messages are JSON-o
   ok(/decodeSamples\(payload\.audio\)/.test(offscreen), 'the offscreen document decodes it');
   ok(/\[buffer\]/.test(offscreen), 'and hands the worker a real transferable buffer');
 });
+/* ------------------------------------------------- the settings panel carries no dead
+ * local-captions UI. "Local captions" never selects a transcript any more (the censored-word
+ * engine decorates YouTube's own track), so the switch, its note and the speech-model read-out
+ * that answered it were all showing nothing. The engine answers to its own switch.
+ */
+
+check('the style defaults carry no local-captions switch', () => {
+  ok(!('localCaptions' in D.DEFAULTS), 'DEFAULTS still asks for a local-captions transcript');
+  ok(D.DEFAULTS.recoverSwears === true, 'Restore censored words stays on by default');
+  eq(D.withDefaults({}).recoverSwears, true, 'and survives a merge with an old stored style');
+});
+
+check('a censored word is coloured without any local-captions switch', () => {
+  eq(C.highlightColour('Fuck', { nsfwHighlight: '#FF2D2D' }), '#FF2D2D', 'the swear takes the colour');
+  eq(C.highlightColour('Fuck', {}), '#FF2D2D', 'and the default colour with no setting at all');
+  eq(C.highlightColour('rubbish', { nsfwHighlight: '#FF2D2D' }), '', 'an ordinary word does not');
+});
+
+check('the panel offers Restore censored words, and no local-captions UI', () => {
+  const html = fs.readFileSync(new URL('../ext/popup/popup.html', import.meta.url), 'utf8');
+  ok(html.indexOf('id="recoverSwears"') !== -1, 'the censored-word switch is in the panel');
+  ok(html.indexOf('id="recoverFromContext"') !== -1, 'and its context-fill sub-switch');
+  ok(/id="nsfwColourRow">/.test(html), 'the NSFW colour row is no longer conditional');
+  ok(html.indexOf('id="recoverRow" hidden') === -1, 'the censored-word row is never hidden');
+  for (const dead of ['localCaptions', 'localNote', 'localStatus', 'modelLine', 'dlWrap', 'modelName']) {
+    eq(html.indexOf(dead), -1, 'the panel no longer carries ' + dead);
+  }
+});
+
+check('the popup keeps no code for the dead local-captions pipeline', () => {
+  const src = fs.readFileSync(new URL('../ext/popup/popup.js', import.meta.url), 'utf8');
+  for (const dead of ['localCaptions', 'paintDownload', 'paintModel', 'syncDownloadBar', 'showLocalStatus']) {
+    eq(src.indexOf(dead), -1, 'popup.js no longer mentions ' + dead);
+  }
+});
+
+check('the engine answers to Restore censored words alone', () => {
+  const src = fs.readFileSync(new URL('../ext/src/content.js', import.meta.url), 'utf8');
+  eq(src.indexOf('style.localCaptions'), -1, 'content.js still gates the engine on localCaptions');
+  ok(/const on = state\.style\.recoverSwears !== false;/.test(src),
+    'the engine switch reads recoverSwears');
+  ok(/engine\.setEnabled\(on\)/.test(src), 'and hands that one answer to the engine');
+  ok(/obj\[ENGINE_SWITCH\.key\] = on;/.test(src),
+    'the same answer is persisted, so it survives a reload');
+  ok(/syncEngineSwitch\(\);.+the switch is a stored setting/.test(src),
+    'and is applied as soon as the stored style is read');
+  ok(/setNativeCaptionsOff\(\);\r?\n    state\.trackLabel = 'youtube captions';/.test(src),
+    "YouTube's own caption box is hidden while WordPunch draws, with no switch in the way");
+});
+
+console.log(pass + ' passed, ' + fail + ' failed');
+if (fail) {
+  failures.forEach((f) => console.log('  - ' + f));
+  process.exitCode = 1;
+}

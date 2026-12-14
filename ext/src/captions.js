@@ -394,11 +394,11 @@
   }
 
   /**
-   * What colour the spoken word should be. The NSFW colour only exists while the local-caption
-   * (NSFW) switch is on; everything else keeps the normal accent.
+   * What colour the spoken word should be. A word in the censored-word vocabulary takes the NSFW
+   * colour; everything else keeps the normal accent.
    */
   function highlightColour(wordText, style) {
-    if (style && style.localCaptions && isNsfwWord(wordText)) {
+    if (style && isNsfwWord(wordText)) {
       return style.nsfwHighlight || '#FF2D2D';
     }
     return '';

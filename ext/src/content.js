@@ -1286,7 +1286,7 @@
     applyTextOptions();
     // WordPunch is drawing the captions, so the player's own track is turned off rather than left
     // running invisibly underneath
-    if (!state.style || state.style.localCaptions !== false) setNativeCaptionsOff();
+    setNativeCaptionsOff();
     state.trackLabel = 'youtube captions';
     state.quality = 'exact';
     state.stage = 'ready';
@@ -1301,7 +1301,7 @@
     // once the caption track is in play it owns the timing, so the model transcript must not replace it
     if (renderHybrid()) return;
     // WordPunch is showing its own transcript here too, so the native track is not needed
-    if (!state.style || state.style.localCaptions !== false) setNativeCaptionsOff();
+    setNativeCaptionsOff();
     if (!LOCAL.words.length) return;
     const source = LOCAL.words;
     state.captionLines = false;
@@ -1787,6 +1787,7 @@
     chrome.storage.local.get([STYLE_KEY, NO_CAPS_KEY], function (data) {
       state.style = D.withDefaults(data && data[STYLE_KEY]);
       state.noCaptions = (data && data[NO_CAPS_KEY]) || {};
+      syncEngineSwitch();   // the switch is a stored setting, so it applies before the first cue
       cb && cb();
     });
   }
@@ -1886,18 +1887,33 @@
     }).catch(function () { /* the face is missing; the fallback metrics already applied */ });
   }
 
+  /** The engine's own persisted switch, mirrored from WordPunch's. */
+  const ENGINE_SWITCH = { key: 'nsfwEnabled', last: null };
+
   /**
    * The censored-word engine follows WordPunch's own switch.
    *
    * The engine is the ported Uncensored pipeline; "on" is its rules-first mode (measured deterministic
    * fills, then Whisper for anything it cannot prove), "off" stops it entirely.
+   *
+   * The answer is also written to the engine's own persisted key, because the engine reads that key on
+   * load and watches it afterwards: a switch that only lived in WordPunch's style came back on after a
+   * page reload.
    */
   function syncEngineSwitch() {
     const engine = globalThis.WordPunchNsfwEngine;
     if (!engine || !state.style) return;
+    const on = state.style.recoverSwears !== false;
     try {
-      engine.setEnabled(state.style.recoverSwears !== false && state.style.localCaptions !== false);
+      engine.setEnabled(on);
     } catch (e) { /* the engine retries on its own settings event */ }
+    if (ENGINE_SWITCH.last === on) return;
+    ENGINE_SWITCH.last = on;
+    try {
+      const obj = {};
+      obj[ENGINE_SWITCH.key] = on;
+      chrome.storage.local.set(obj);
+    } catch (e) { /* storage is optional here; the engine still has the live answer */ }
   }
 
   /**

@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.1
+
+The settings panel had three things left over from the local-transcript pipeline that the
+censored-word engine replaced. They answered nothing, and one of them was holding a working
+feature hostage.
+
+- **No more local-captions UI.** "Local captions" has not selected a transcript since the engine
+  arrived — it decorates YouTube's own track instead of replacing it. The switch, its note about
+  caption sync, the speech-model download bar and the `Model: …` read-out are gone; `Model: No
+  model loaded yet · starts with the first video` was the panel asking a document that no longer
+  exists.
+- **Restore censored words stands on its own switch.** The engine was enabled by
+  `recoverSwears && localCaptions`, so with the dead switch off the engine was off, and the panel
+  only showed the row when the dead switch was on. The gate now reads `recoverSwears` alone: on by
+  default, always visible, with *Context fill when the model is silent* under it.
+- **The NSFW colour row is always shown, and its swatch is finally visible.** The chip rule that
+  hides a chip's own checkbox (`opacity: 0; width: 1px`) was hiding the colour input too, so the row
+  offered no control at all.
+- **YouTube's caption box is hidden while WordPunch draws**, with no switch in the way.
+- The suite prints its totals once, at the end, after every check has run — it used to report from
+  inside a timer, before a third of its own checks.
+
 ## 1.8.0
 
 The censored-word recovery is no longer WordPunch's own approximation of

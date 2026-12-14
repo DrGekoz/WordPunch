@@ -212,19 +212,11 @@
     if (chip) chip.textContent = 'v' + chrome.runtime.getManifest().version;
     $('hideUpcoming').checked = !!s.hideUpcoming;
     $('recoverSwears').checked = s.recoverSwears !== false;
-    $('recoverRow').hidden = !s.localCaptions;
     $('recoverFromContext').checked = s.recoverFromContext !== false;
-    $('contextRow').hidden = !s.localCaptions;
     paintContextRow(s);
     $('showSoundTags').checked = !!s.showSoundTags;
     $('breakOnCapital').checked = s.breakOnCapital !== false;
-    $('localCaptions').checked = !!s.localCaptions;
     $('nsfwHighlight').value = s.nsfwHighlight || '#FF2D2D';
-    $('nsfwColourRow').hidden = !s.localCaptions;
-    $('localNote').hidden = !s.localCaptions;
-    paintDownload(null);
-    watchDownloads();
-    syncDownloadBar();
 
     document.querySelectorAll('.preset').forEach(function (el) {
       el.classList.toggle('active', el.dataset.preset === s.preset);
@@ -743,98 +735,6 @@
     paintSync();
   }
 
-  function showLocalStatus(text) {
-    const el = $('localStatus');
-    if (!el) return;
-    el.hidden = !text;
-    el.textContent = text || '';
-  }
-
-  /* ---- speech model download bar ------------------------------------------------ */
-
-  function fmtMb(bytes) {
-    return (bytes / 1048576).toFixed(1) + ' MB';
-  }
-
-  function paintDownload(state) {
-    const wrap = $('dlWrap');
-    if (!wrap) return;
-    if (!state) { wrap.hidden = true; return; }
-    wrap.hidden = false;
-    wrap.classList.toggle('done', !!state.done);
-    wrap.classList.toggle('err', !!state.error);
-    $('dlLabel').textContent = state.error ? 'Model download failed'
-      : (state.done ? 'Speech model ready' : (state.label || 'Downloading speech model'));
-    $('dlPct').textContent = state.error ? '!' : (state.pct || 0) + '%';
-    $('dlFill').style.width = Math.max(0, Math.min(100, state.pct || 0)) + '%';
-    $('dlBytes').textContent = state.error ? String(state.error).slice(0, 90)
-      : (state.total ? fmtMb(state.loaded || 0) + ' of ' + fmtMb(state.total) + (state.file ? '  ' + state.file : '')
-                     : (state.done ? '' : 'starting…'));
-  }
-
-  /* ---- which model is actually running ------------------------------------------- */
-
-  const MODEL_LABELS = {
-    parakeet: 'Parakeet TDT 0.6B EN',
-    moonshine: 'Moonshine tiny (fallback)',
-    none: 'No model loaded yet'
-  };
-
-  function paintModel(status) {
-    const line = $('modelLine');
-    if (!line) return;
-    const s = status || {};
-    const engine = s.engine && MODEL_LABELS[s.engine] ? s.engine : 'none';
-    line.hidden = false;
-
-    let state = 'off';
-    let detail = 'starts with the first video';
-    if (engine === 'parakeet' && s.parakeetReady) {
-      state = 'ready';
-      detail = (s.backend || 'parakeet/webgpu').indexOf('webgpu') >= 0 ? 'WebGPU · ready' : 'ready';
-    } else if (engine === 'moonshine') {
-      state = 'fallback';
-      detail = 'no WebGPU adapter · streaming';
-    } else if (!s.parakeetReady && s.download && !s.download.done) {
-      state = 'loading';
-      detail = 'downloading ' + (s.download.pct || 0) + '%';
-    }
-    line.className = 'model-line ' + state;
-    $('modelName').textContent = 'Model: ' + MODEL_LABELS[engine] + ' · ' + detail;
-  }
-
-  function syncDownloadBar() {
-    try {
-      chrome.runtime.sendMessage({ source: 'wp-content', type: 'wp:whisper-status' }, function (res) {
-        void chrome.runtime.lastError;
-        paintModel(res);
-        const dl = res && res.download;
-        if (!dl) { paintDownload(null); return; }
-        if (dl.error) paintDownload({ pct: 0, error: dl.error });
-        else if (dl.done || dl.pct >= 100) paintDownload({ pct: 100, done: true, label: 'Speech model ready' });
-        else paintDownload(dl);
-      });
-    } catch (e) { /* ignore */ }
-  }
-
-  // read-only handle so the download bar can be exercised without waiting on a 640 MB fetch
-  globalThis.__wordpunchPopup = { paintDownload: function (s) { paintDownload(s); } };
-
-  function watchDownloads() {
-    chrome.runtime.onMessage.addListener(function (msg) {
-      if (!msg || msg.source !== 'wp-offscreen') return;
-      if (msg.type === 'wp:whisper-progress' && msg.total) {
-        paintDownload({ pct: msg.pct || 0, loaded: msg.loaded, total: msg.total, file: (msg.file || '').split('/').pop() });
-      } else if (msg.type === 'wp:whisper-ready') {
-        syncDownloadBar();
-        paintDownload({ pct: 100, done: true, label: 'Speech model ready' });
-        setTimeout(function () { paintDownload(null); }, 2500);
-      } else if (msg.type === 'wp:whisper-error') {
-        paintDownload({ pct: 0, error: msg.error || 'unknown error' });
-      }
-    });
-  }
-
   function paintSync() {
     const anim = state.style.animation || 'karaoke';
     const meta = (D.ANIMATIONS || []).filter(function (a) { return a.id === anim; })[0];
@@ -920,23 +820,6 @@
     $('showSoundTags').addEventListener('change', function (e) { setStyle({ showSoundTags: e.target.checked }, true); });
     $('breakOnCapital').addEventListener('change', function (e) { setStyle({ breakOnCapital: e.target.checked }, true); });
     $('nsfwHighlight').addEventListener('input', function (e) { setStyle({ nsfwHighlight: e.target.value }); });
-    $('localCaptions').addEventListener('change', function (e) {
-      $('nsfwColourRow').hidden = !e.target.checked;
-      $('localNote').hidden = !e.target.checked;
-      setStyle({ localCaptions: e.target.checked }, true);
-      showLocalStatus(e.target.checked ? 'Preparing local captions...' : 'Local captions off');
-    });
-    chrome.runtime.onMessage.addListener(function (msg) {
-      if (!msg || msg.source !== 'wp-offscreen') return;
-      if (msg.type === 'wp:whisper-progress' && msg.total) {
-        showLocalStatus('Downloading model ' + msg.pct + '% (' + Math.round(msg.total / 1048576) + ' MB)');
-      } else if (msg.type === 'wp:whisper-ready') {
-        syncDownloadBar();
-        showLocalStatus('Model ready - listening to the video');
-      } else if (msg.type === 'wp:whisper-error') {
-        showLocalStatus('Local captions error: ' + String(msg.error).slice(0, 80));
-      }
-    });
 
     $('animation').addEventListener('change', function (e) { setStyle({ animation: e.target.value }); });
 

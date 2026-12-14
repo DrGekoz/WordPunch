@@ -559,33 +559,11 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px 
 }
 .preview.empty { min-height: 124px; }
 
-.local-status{margin:6px 0 2px;padding:7px 9px;border-radius:9px;font-size:10.5px;line-height:1.35;color:#ffd77a;background:rgba(255,212,0,.08);border:1px solid rgba(255,212,0,.25)}
-
-.nsfw-only input[type=color]{margin-left:auto;width:34px;height:22px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+/* the chip rule hides every input in a chip (the checkbox trick), so the colour control has to take itself back */
+.nsfw-only input[type=color]{margin-left:auto;width:34px;height:22px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer;opacity:1;position:static;pointer-events:auto}
 .nsfw-only[hidden]{display:none}
 
-.local-note{margin:4px 0 2px;padding:0 2px;font-size:10px;line-height:1.4;color:#8b95a8}
-.local-note[hidden]{display:none}
-
-/* speech-model download progress */
-.dl{margin:6px 0 4px;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.03)}
-.dl[hidden]{display:none}
-.dl-top{display:flex;justify-content:space-between;font-size:10.5px;color:#c6cddb;letter-spacing:.02em}
-.dl-bar{height:6px;margin:6px 0 4px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
-.dl-bar > div{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#ffd400,#ff8a3d);transition:width .18s ease}
-.dl-bytes{font-size:9.5px;color:#7f8899;font-variant-numeric:tabular-nums}
-.dl.done .dl-bar > div{background:#4bcf7a}
-.dl.err .dl-bar > div{background:#ff5252}
-
-/* live model read-out */
-.model-line{display:flex;align-items:center;gap:6px;margin:4px 0 2px;font-size:10px;color:#aab3c2;
-  letter-spacing:.02em}
-.model-line[hidden]{display:none}
-.model-line .dot{width:6px;height:6px;border-radius:99px;background:#7f8899;flex:0 0 auto}
-.model-line.ready .dot{background:#4bcf7a}
-.model-line.loading .dot{background:#ffd400}
-.model-line.fallback .dot{background:#ffa45b}
-.model-line.off .dot{background:#ff5252}
+.dl.done .dl.err 
 
 /* Scrollbars: thin, glassy, and consistent between the panel and the font list. */
 * { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.26) transparent; }

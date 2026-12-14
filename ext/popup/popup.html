@@ -181,23 +181,11 @@
     <label class="chip wide"><input type="checkbox" id="hideUpcoming" /><span class="box"></span><span class="glyph">▤</span><span>Hide upcoming words</span></label>
     <label class="chip wide"><input type="checkbox" id="showSoundTags" /><span class="box"></span><span class="glyph">♪</span><span>Accessibility captions (show [tags])</span></label>
     <label class="chip wide"><input type="checkbox" id="breakOnCapital" /><span class="box"></span><span class="glyph">A</span><span>New line on capital letters</span></label>
-    <label class="chip wide"><input type="checkbox" id="localCaptions" /><span class="box"></span><span class="glyph">◆</span><span>Local captions (Whisper, overrides YouTube)</span></label>
     <label class="chip wide" id="recoverRow"><input type="checkbox" id="recoverSwears" /><span class="box"></span><span class="glyph">✱</span><span>Restore censored words ([_])</span></label>
     <label class="chip wide sub" id="contextRow" title="Fill an obvious marker from the sentence when the speech model has not answered">
       <input type="checkbox" id="recoverFromContext" /><span class="box"></span><span class="glyph">&#8776;</span><span>Context fill when the model is silent</span>
     </label>
-    <div class="local-status" id="localStatus" hidden></div>
-    <div class="dl" id="dlWrap" hidden>
-      <div class="dl-top"><span id="dlLabel">Downloading speech model</span><span id="dlPct">0%</span></div>
-      <div class="dl-bar"><div id="dlFill"></div></div>
-      <div class="dl-bytes" id="dlBytes"></div>
-    </div>
-    <div class="model-line" id="modelLine" hidden>
-      <span class="dot" id="modelDot"></span>
-      <span id="modelName">Model: checking…</span>
-    </div>
-    <div class="local-note" id="localNote" hidden>Local captions are transcribed from the audio itself, word by word - that stays in sync better than YouTube's auto-generated captions, which are timed per line and drift inside each one.</div>
-    <label class="chip wide nsfw-only" id="nsfwColourRow" hidden>
+    <label class="chip wide nsfw-only" id="nsfwColourRow">
       <span class="glyph">◉</span><span>NSFW word highlight</span>
       <input type="color" id="nsfwHighlight" value="#FF2D2D" />
     </label>

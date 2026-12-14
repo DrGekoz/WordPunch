@@ -31,8 +31,7 @@
     linesShown: 1,
     langPref: 'auto',
     breakOnCapital: true,
-    localCaptions: false,   // local Whisper in place of YouTube's own captions
-    nsfwHighlight: '#FF2D2D',   // only used while local captions are on
+    nsfwHighlight: '#FF2D2D',   // colour for a censored word WordPunch puts back or flags
     hideUpcoming: true,
     // put the real words back where YouTube censored them (uses the local model)
     recoverSwears: true,
